@@ -1,0 +1,252 @@
+import 'dart:async';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fud_core/fud_core.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
+import '../data/biker_dispatch_repository.dart';
+import 'biker_motion_tracker.dart';
+
+typedef CurrentPositionFetcher = Future<LatLng> Function();
+
+class BikerDispatchState {
+  const BikerDispatchState({
+    this.isLoading = true,
+    this.isOnline = false,
+    this.isTogglingOnline = false,
+    this.isRespondingOffer = false,
+    this.wallet,
+    this.demandZones = const [],
+    this.bikerPosition = FudCampusMap.fudCampusCenter,
+    this.recordedTrail = const [],
+    this.incomingOffer,
+    this.offerSecondsLeft = 0,
+    this.errorMessage,
+  });
+
+  final bool isLoading;
+  final bool isOnline;
+  final bool isTogglingOnline;
+  final bool isRespondingOffer;
+  final WalletSummary? wallet;
+  final List<DemandZone> demandZones;
+  final LatLng bikerPosition;
+  final List<LatLng> recordedTrail;
+  final IncomingTripOffer? incomingOffer;
+  final int offerSecondsLeft;
+  final String? errorMessage;
+
+  BikerDispatchState copyWith({
+    bool? isLoading,
+    bool? isOnline,
+    bool? isTogglingOnline,
+    bool? isRespondingOffer,
+    WalletSummary? wallet,
+    List<DemandZone>? demandZones,
+    LatLng? bikerPosition,
+    List<LatLng>? recordedTrail,
+    IncomingTripOffer? incomingOffer,
+    int? offerSecondsLeft,
+    String? errorMessage,
+    bool clearOffer = false,
+    bool clearError = false,
+  }) {
+    return BikerDispatchState(
+      isLoading: isLoading ?? this.isLoading,
+      isOnline: isOnline ?? this.isOnline,
+      isTogglingOnline: isTogglingOnline ?? this.isTogglingOnline,
+      isRespondingOffer: isRespondingOffer ?? this.isRespondingOffer,
+      wallet: wallet ?? this.wallet,
+      demandZones: demandZones ?? this.demandZones,
+      bikerPosition: bikerPosition ?? this.bikerPosition,
+      recordedTrail: recordedTrail ?? this.recordedTrail,
+      incomingOffer: clearOffer ? null : (incomingOffer ?? this.incomingOffer),
+      offerSecondsLeft: clearOffer ? 0 : (offerSecondsLeft ?? this.offerSecondsLeft),
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+    );
+  }
+}
+
+class BikerDispatchController extends StateNotifier<BikerDispatchState> {
+  BikerDispatchController({
+    required this.repository,
+    required this.socketClient,
+    CurrentPositionFetcher? positionFetcher,
+    this.enableLocationStream = true,
+  })  : _positionFetcher = positionFetcher ?? _defaultPositionFetcher,
+        super(const BikerDispatchState()) {
+    _recorder = MotionRecorder(
+      uploader: repository.uploadMotionBatch,
+      realtimeEmitter: socketClient.emitLocationUpdate,
+    );
+    _tracker = BikerMotionTracker(
+      recorder: _recorder,
+      onSampleRecorded: (sample) {
+        final nextPos = LatLng(sample.latitude, sample.longitude);
+        state = state.copyWith(
+          bikerPosition: nextPos,
+          recordedTrail: [...state.recordedTrail, nextPos],
+        );
+      },
+    );
+    _offerSub = socketClient.tripOfferStream.listen(receiveOffer);
+  }
+
+  final BikerDispatchRepository repository;
+  final FudSocketClient socketClient;
+  final CurrentPositionFetcher _positionFetcher;
+  final bool enableLocationStream;
+
+  late final MotionRecorder _recorder;
+  late final BikerMotionTracker _tracker;
+  StreamSubscription<IncomingTripOffer>? _offerSub;
+  Timer? _offerCountdownTimer;
+
+  static Future<LatLng> _defaultPositionFetcher() async {
+    try {
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.bestForNavigation,
+          timeLimit: Duration(seconds: 6),
+        ),
+      );
+      return LatLng(pos.latitude, pos.longitude);
+    } catch (_) {
+      return FudCampusMap.fudCampusCenter;
+    }
+  }
+
+  void bindActiveTripForTelemetry(String? tripId) {
+    _tracker.setActiveTripId(tripId);
+  }
+
+  Future<void> loadDashboard() async {
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final results = await Future.wait([
+        repository.fetchWalletSummary(),
+        repository.fetchDemandHeatmap(),
+      ]);
+      state = state.copyWith(
+        isLoading: false,
+        wallet: results[0] as WalletSummary,
+        demandZones: results[1] as List<DemandZone>,
+      );
+    } catch (_) {
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: 'Could not sync dispatch dashboard. Pull or tap Retry.',
+      );
+    }
+  }
+
+  Future<void> toggleOnline() async {
+    if (state.isOnline) {
+      state = state.copyWith(isTogglingOnline: true, clearError: true);
+      try {
+        await _tracker.stop();
+        await repository.goOffline();
+        state = state.copyWith(isOnline: false, isTogglingOnline: false, clearOffer: true);
+      } catch (_) {
+        state = state.copyWith(
+          isTogglingOnline: false,
+          errorMessage: 'Failed to switch offline.',
+        );
+      }
+      return;
+    }
+
+    // Client-side pre-check matching backend ₦100 minimum Fee Wallet rule
+    final wallet = state.wallet;
+    if (wallet != null && !wallet.canGoOnlineByWallet) {
+      state = state.copyWith(
+        errorMessage:
+            'Fee Wallet must stay above ₦100 to go online. Top up in the Earnings tab.',
+      );
+      return;
+    }
+
+    state = state.copyWith(isTogglingOnline: true, clearError: true);
+    try {
+      final pos = await _positionFetcher();
+      await repository.goOnline(lat: pos.latitude, lng: pos.longitude);
+      if (enableLocationStream) {
+        await _tracker.start();
+      }
+      state = state.copyWith(
+        isOnline: true,
+        isTogglingOnline: false,
+        bikerPosition: pos,
+      );
+    } catch (_) {
+      state = state.copyWith(
+        isTogglingOnline: false,
+        errorMessage:
+            'Unable to go online. Confirm Security verification and ₦100+ Fee Wallet balance.',
+      );
+    }
+  }
+
+  void receiveOffer(IncomingTripOffer offer) {
+    _offerCountdownTimer?.cancel();
+    state = state.copyWith(
+      incomingOffer: offer,
+      offerSecondsLeft: offer.offerExpiresInSeconds,
+      clearError: true,
+    );
+    _offerCountdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (state.offerSecondsLeft <= 1) {
+        timer.cancel();
+        state = state.copyWith(clearOffer: true);
+      } else {
+        state = state.copyWith(offerSecondsLeft: state.offerSecondsLeft - 1);
+      }
+    });
+  }
+
+  Future<TripModel?> acceptCurrentOffer() async {
+    final offer = state.incomingOffer;
+    if (offer == null) return null;
+
+    _offerCountdownTimer?.cancel();
+    state = state.copyWith(isRespondingOffer: true, clearError: true);
+    try {
+      final trip = await repository.acceptTrip(offer.tripId);
+      _tracker.setActiveTripId(trip.id);
+      state = state.copyWith(isRespondingOffer: false, clearOffer: true);
+      return trip;
+    } catch (_) {
+      state = state.copyWith(
+        isRespondingOffer: false,
+        clearOffer: true,
+        errorMessage: 'Ride was already claimed by another biker or cancelled.',
+      );
+      return null;
+    }
+  }
+
+  Future<void> declineCurrentOffer() async {
+    final offer = state.incomingOffer;
+    if (offer == null) return;
+    _offerCountdownTimer?.cancel();
+    state = state.copyWith(clearOffer: true);
+    try {
+      await repository.declineTrip(offer.tripId);
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _offerCountdownTimer?.cancel();
+    _offerSub?.cancel();
+    _tracker.stop();
+    super.dispose();
+  }
+}
+
+final bikerDispatchProvider =
+    StateNotifierProvider<BikerDispatchController, BikerDispatchState>((ref) {
+  return BikerDispatchController(
+    repository: ref.watch(bikerDispatchRepositoryProvider),
+    socketClient: ref.watch(fudSocketClientProvider),
+  );
+});
