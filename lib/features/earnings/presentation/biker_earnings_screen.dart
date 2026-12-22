@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fud_core/fud_core.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../online/domain/biker_dispatch_controller.dart';
 
 final bikerWalletProvider = FutureProvider<WalletSummary>((ref) {
   return ref.watch(fudApiClientProvider).getWalletSummary();
@@ -9,8 +10,37 @@ final bikerWalletProvider = FutureProvider<WalletSummary>((ref) {
 
 /// Matches Stitch screen: `Biker — Earnings & Fee Wallet`
 /// Adjusted for confirmed biker-charged ₦10 app fee model with Paystack Fee Wallet top-up.
-class BikerEarningsScreen extends ConsumerWidget {
+class BikerEarningsScreen extends ConsumerStatefulWidget {
   const BikerEarningsScreen({super.key});
+
+  @override
+  ConsumerState<BikerEarningsScreen> createState() => _BikerEarningsScreenState();
+}
+
+class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
+    with WidgetsBindingObserver {
+  bool _pendingCheckoutReturn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _pendingCheckoutReturn) {
+      _pendingCheckoutReturn = false;
+      ref.invalidate(bikerWalletProvider);
+      ref.read(bikerDispatchProvider.notifier).loadDashboard();
+    }
+  }
 
   Future<void> _openFeeWalletTopUp(BuildContext context, WidgetRef ref) async {
     const presets = [50000, 100000, 200000, 500000];
@@ -65,6 +95,7 @@ class BikerEarningsScreen extends ConsumerWidget {
                         await ref.read(fudApiClientProvider).initWalletTopUp(selected);
                     final uri = Uri.parse(init.authorizationUrl);
                     if (await canLaunchUrl(uri)) {
+                      _pendingCheckoutReturn = true;
                       await launchUrl(uri, mode: LaunchMode.externalApplication);
                     }
                     ref.invalidate(bikerWalletProvider);
@@ -85,7 +116,7 @@ class BikerEarningsScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final walletAsync = ref.watch(bikerWalletProvider);
 
     return Scaffold(

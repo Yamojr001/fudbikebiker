@@ -196,7 +196,8 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     _offerCountdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (state.offerSecondsLeft <= 1) {
         timer.cancel();
-        state = state.copyWith(clearOffer: true);
+        // Notify backend immediately so the offer cascades to the next available biker
+        declineCurrentOffer();
       } else {
         state = state.copyWith(offerSecondsLeft: state.offerSecondsLeft - 1);
       }

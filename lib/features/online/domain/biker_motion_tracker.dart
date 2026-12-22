@@ -30,7 +30,7 @@ class BikerMotionTracker {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       return AndroidSettings(
         accuracy: LocationAccuracy.bestForNavigation,
-        distanceFilter: 3, // Record movements >= 3 meters immediately
+        distanceFilter: 0, // Let MotionRecorder's 15s stationary throttle keep parked presence fresh
         intervalDuration: const Duration(seconds: 5),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'FUD Bike Dispatch Active',

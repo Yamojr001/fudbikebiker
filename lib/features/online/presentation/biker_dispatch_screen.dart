@@ -15,11 +15,13 @@ class BikerDispatchScreen extends ConsumerStatefulWidget {
   const BikerDispatchScreen({
     super.key,
     required this.onTripAccepted,
+    this.onOpenFeeWallet,
     this.useNetworkMapTiles = true,
     this.skipPermissionPromptForTest = false,
   });
 
   final ValueChanged<TripModel> onTripAccepted;
+  final VoidCallback? onOpenFeeWallet;
   final bool useNetworkMapTiles;
   final bool skipPermissionPromptForTest;
 
@@ -227,6 +229,42 @@ class _BikerDispatchScreenState extends ConsumerState<BikerDispatchScreen> {
                     ),
                   ],
                 ),
+
+                if (lowWallet) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: FudColors.warningContainer,
+                      borderRadius: BorderRadius.circular(FudTheme.radiusSm),
+                      border: Border.all(color: FudColors.warning),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Keep Fee Wallet at ₦100+ to go online and accept rides.',
+                            style: FudTypography.bodySm(color: FudColors.onWarningContainer),
+                          ),
+                        ),
+                        if (widget.onOpenFeeWallet != null) ...[
+                          const SizedBox(width: 8),
+                          FilledButton(
+                            onPressed: widget.onOpenFeeWallet,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: FudColors.accent,
+                              foregroundColor: FudColors.onAccent,
+                              minimumSize: const Size(0, 32),
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                            ),
+                            child: const Text('Top Up'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
 
                 if (dispatch.errorMessage != null) ...[
                   const SizedBox(height: 8),

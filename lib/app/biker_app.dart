@@ -88,6 +88,7 @@ class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
                 children: [
                   BikerDispatchScreen(
                     useNetworkMapTiles: widget.useNetworkMapTiles,
+                    onOpenFeeWallet: () => setState(() => _tabIndex = 1),
                     onTripAccepted: (trip) {
                       ref.read(bikerActiveTripProvider.notifier).setActiveTrip(trip);
                     },
