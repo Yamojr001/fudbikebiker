@@ -1,10 +1,27 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fud_core/fud_core.dart';
+import '../features/active_trip/domain/biker_active_trip_controller.dart';
+import '../features/active_trip/presentation/biker_active_trip_screen.dart';
+import '../features/auth/domain/biker_auth_controller.dart';
+import '../features/auth/presentation/biker_onboarding_screen.dart';
+import '../features/auth/presentation/biker_sign_in_screen.dart';
+import '../features/auth/presentation/biker_status_gate_screen.dart';
+import '../features/earnings/presentation/biker_earnings_screen.dart';
+import '../features/history/presentation/biker_history_screen.dart';
+import '../features/online/domain/biker_dispatch_controller.dart';
+import '../features/online/presentation/biker_dispatch_screen.dart';
+import '../features/profile/presentation/biker_profile_screen.dart';
 
 class FudBikerApp extends StatelessWidget {
-  const FudBikerApp({super.key, required this.config});
+  const FudBikerApp({
+    super.key,
+    required this.config,
+    this.useNetworkMapTiles = true,
+  });
 
   final AppConfig config;
+  final bool useNetworkMapTiles;
 
   @override
   Widget build(BuildContext context) {
@@ -12,57 +29,103 @@ class FudBikerApp extends StatelessWidget {
       title: config.appName,
       debugShowCheckedModeBanner: config.environment != FudEnvironment.prod,
       theme: FudTheme.light(),
-      home: _BikerBootstrapScreen(config: config),
+      home: _BikerRootRouter(useNetworkMapTiles: useNetworkMapTiles),
     );
   }
 }
 
-class _BikerBootstrapScreen extends StatelessWidget {
-  const _BikerBootstrapScreen({required this.config});
+class _BikerRootRouter extends ConsumerStatefulWidget {
+  const _BikerRootRouter({required this.useNetworkMapTiles});
 
-  final AppConfig config;
+  final bool useNetworkMapTiles;
+
+  @override
+  ConsumerState<_BikerRootRouter> createState() => _BikerRootRouterState();
+}
+
+class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
+  int _tabIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await ref.read(bikerAuthProvider.notifier).bootstrap();
+      if (ref.read(bikerAuthProvider).stage == BikerAuthStage.verifiedActive) {
+        await ref.read(bikerActiveTripProvider.notifier).hydrate();
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('FUD BIKE — Biker'),
-      ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+    final auth = ref.watch(bikerAuthProvider);
+    final tripState = ref.watch(bikerActiveTripProvider);
+
+    return switch (auth.stage) {
+      BikerAuthStage.loading => const Scaffold(
+          body: FudStateView.loading(message: 'Checking biker security clearance...'),
+        ),
+      BikerAuthStage.unauthenticated => const BikerSignInScreen(),
+      BikerAuthStage.needsOnboarding => const BikerOnboardingScreen(),
+      BikerAuthStage.pendingSecurityReview => const BikerStatusGateScreen(isSuspended: false),
+      BikerAuthStage.suspended => BikerStatusGateScreen(
+          isSuspended: true,
+          reason: auth.suspensionReason,
+        ),
+      BikerAuthStage.verifiedActive => tripState.activeTrip != null
+          ? BikerActiveTripScreen(
+              useNetworkMapTiles: widget.useNetworkMapTiles,
+              onTripCompleted: () {
+                ref.read(bikerDispatchProvider.notifier).loadDashboard();
+                ref.invalidate(bikerWalletProvider);
+                ref.invalidate(bikerTripHistoryProvider);
+              },
+            )
+          : Scaffold(
+              body: IndexedStack(
+                index: _tabIndex,
                 children: [
-                  Text(
-                    config.appName,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                  BikerDispatchScreen(
+                    useNetworkMapTiles: widget.useNetworkMapTiles,
+                    onTripAccepted: (trip) {
+                      ref.read(bikerActiveTripProvider.notifier).setActiveTrip(trip);
+                    },
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Environment: ${config.environment.name.toUpperCase()}',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: FudColors.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
+                  const BikerEarningsScreen(),
+                  const BikerHistoryScreen(),
+                  const BikerProfileScreen(),
+                ],
+              ),
+              bottomNavigationBar: NavigationBar(
+                selectedIndex: _tabIndex,
+                backgroundColor: FudColors.surface,
+                indicatorColor: FudColors.primaryContainer,
+                onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(Icons.explore_outlined),
+                    selectedIcon: Icon(Icons.explore, color: FudColors.primary),
+                    label: 'Dispatch',
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'API: ${config.apiBaseUrl}',
-                    style: Theme.of(context).textTheme.bodySmall,
+                  NavigationDestination(
+                    icon: Icon(Icons.payments_outlined),
+                    selectedIcon: Icon(Icons.payments, color: FudColors.primary),
+                    label: 'Earnings',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.history_outlined),
+                    selectedIcon: Icon(Icons.history, color: FudColors.primary),
+                    label: 'Trips',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.badge_outlined),
+                    selectedIcon: Icon(Icons.badge, color: FudColors.primary),
+                    label: 'Profile',
                   ),
                 ],
               ),
             ),
-          ),
-        ),
-      ),
-    );
+    };
   }
 }
