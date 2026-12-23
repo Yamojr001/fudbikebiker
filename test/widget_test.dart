@@ -108,7 +108,7 @@ void main() {
     expect(find.text('Send Email OTP'), findsOneWidget);
   });
 
-  testWidgets('BikerDispatchScreen blocks ONLINE when Fee Wallet < ₦100 and displays -₦10 net offer card',
+  testWidgets('BikerDispatchScreen blocks ONLINE when Fee Wallet < ₦10 and displays -₦10 net offer card',
       (tester) async {
     final storage = InMemoryTokenStorage();
     final api = FudApiClient(config: testConfig, tokenStorage: storage);
@@ -118,8 +118,8 @@ void main() {
       wallet: const WalletSummary(
         accountId: 'acc_b',
         accountType: 'BIKER_WALLET',
-        balanceKobo: 8000, // ₦80 < ₦100
-        minOnlineBalanceKobo: 10000,
+        balanceKobo: 500, // ₦5 < ₦10
+        minOnlineBalanceKobo: 1000,
         canGoOnlineByWallet: false,
         appFeePerRideKobo: 1000,
         todayWalletEarningsKobo: 345000,
@@ -167,7 +167,7 @@ void main() {
     await tester.tap(find.text('OFFLINE'));
     await tester.pump();
     expect(lowWalletRepo.wentOnline, isFalse);
-    expect(find.textContaining('Fee Wallet must stay above ₦100'), findsOneWidget);
+    expect(find.textContaining('Fee Wallet must be at least ₦10'), findsOneWidget);
 
     // Simulate incoming ride offer with transparent biker-charged -₦10 net payout
     dispatchCtrl.receiveOffer(
@@ -210,7 +210,7 @@ void main() {
           accountId: 'acc_b',
           accountType: 'BIKER_WALLET',
           balanceKobo: 42000,
-          minOnlineBalanceKobo: 10000,
+          minOnlineBalanceKobo: 1000,
           canGoOnlineByWallet: true,
           appFeePerRideKobo: 1000,
         ),

@@ -8,7 +8,7 @@ import '../domain/biker_dispatch_controller.dart';
 /// Matches Stitch screen: `Biker — Home & Incoming Request`
 /// Includes:
 /// - Clear GPS rationale dialog before requesting background location permission
-/// - ONLINE / OFFLINE switch gated on Security Verified + >= ₦100 Fee Wallet
+/// - ONLINE / OFFLINE switch gated on Security Verified + >= ₦10 (1,000 kobo) Fee Wallet
 /// - High-accuracy FudCampusMap with Demand Heatmap & recorded motion trail count
 /// - 15s Incoming Request card displaying transparent biker-charged `-₦10` net payout
 class BikerDispatchScreen extends ConsumerStatefulWidget {
@@ -210,7 +210,7 @@ class _BikerDispatchScreenState extends ConsumerState<BikerDispatchScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              lowWallet ? 'Fee Wallet (< ₦100)' : 'Fee Wallet',
+                              lowWallet ? 'Fee Wallet (< ₦10)' : 'Fee Wallet',
                               style: FudTypography.labelSm(
                                 color: lowWallet
                                     ? FudColors.onWarningContainer
@@ -244,7 +244,7 @@ class _BikerDispatchScreenState extends ConsumerState<BikerDispatchScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            'Keep Fee Wallet at ₦100+ to go online and accept rides.',
+                            'Keep Fee Wallet at ₦10+ to go online and accept rides.',
                             style: FudTypography.bodySm(color: FudColors.onWarningContainer),
                           ),
                         ),

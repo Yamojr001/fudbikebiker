@@ -62,7 +62,7 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
               Text('Top Up Fee Wallet', style: FudTypography.headlineSm()),
               const SizedBox(height: 4),
               Text(
-                'Keep your Fee Wallet above ₦100 so cash-trip ₦10 app fees settle smoothly and you stay online.',
+                'Keep your Fee Wallet at ₦10 or above so cash-trip ₦10 app fees settle smoothly and you stay online.',
                 style: FudTypography.bodySm(),
               ),
               const SizedBox(height: 14),
@@ -298,7 +298,7 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  '${wallet.todayCashFeeDeductionsCount ?? 0} cash rides today × ₦10 app fee. Keep wallet above ₦100 to stay online.',
+                                  '${wallet.todayCashFeeDeductionsCount ?? 0} cash rides today × ₦10 app fee. Keep wallet at ₦10 or above to stay online.',
                                   style: FudTypography.bodySm(
                                     color: FudColors.onWarningContainer,
                                   ),

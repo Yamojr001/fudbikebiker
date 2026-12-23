@@ -61,7 +61,7 @@ class _BikerSignInScreenState extends ConsumerState<BikerSignInScreen> {
               Text('Biker Sign In', style: FudTypography.headlineMd()),
               const SizedBox(height: 4),
               Text(
-                'Sign in with Google or Email OTP. FUD Security verification and a ₦100 minimum Fee Wallet balance are required to go online.',
+                'Sign in with Google or Email OTP. FUD Security verification and a ₦10 minimum Fee Wallet balance are required to go online.',
                 style: FudTypography.bodySm(),
               ),
               const SizedBox(height: 20),

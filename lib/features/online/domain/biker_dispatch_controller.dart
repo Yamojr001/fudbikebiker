@@ -155,12 +155,12 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
       return;
     }
 
-    // Client-side pre-check matching backend ₦100 minimum Fee Wallet rule
+    // Client-side pre-check matching backend ₦10 (1,000 kobo) minimum Fee Wallet rule
     final wallet = state.wallet;
     if (wallet != null && !wallet.canGoOnlineByWallet) {
       state = state.copyWith(
         errorMessage:
-            'Fee Wallet must stay above ₦100 to go online. Top up in the Earnings tab.',
+            'Fee Wallet must be at least ₦10 to go online. Top up in the Earnings tab.',
       );
       return;
     }
@@ -181,7 +181,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
       state = state.copyWith(
         isTogglingOnline: false,
         errorMessage:
-            'Unable to go online. Confirm Security verification and ₦100+ Fee Wallet balance.',
+            'Unable to go online. Confirm Security verification and ₦10+ Fee Wallet balance.',
       );
     }
   }
