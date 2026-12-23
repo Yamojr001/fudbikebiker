@@ -14,9 +14,13 @@ class BikerDispatchState {
     this.isOnline = false,
     this.isTogglingOnline = false,
     this.isRespondingOffer = false,
+    this.isLocatingUser = false,
     this.wallet,
     this.zones = const [],
     this.demandZones = const [],
+    this.userLocation,
+    this.userAccuracyMeters,
+    this.locationStatusMessage,
     this.bikerPosition = FudCampusMap.fudCampusCenter,
     this.recordedTrail = const [],
     this.incomingOffer,
@@ -28,9 +32,13 @@ class BikerDispatchState {
   final bool isOnline;
   final bool isTogglingOnline;
   final bool isRespondingOffer;
+  final bool isLocatingUser;
   final WalletSummary? wallet;
   final List<CampusZone> zones;
   final List<DemandZone> demandZones;
+  final LatLng? userLocation;
+  final double? userAccuracyMeters;
+  final String? locationStatusMessage;
   final LatLng bikerPosition;
   final List<LatLng> recordedTrail;
   final IncomingTripOffer? incomingOffer;
@@ -42,14 +50,19 @@ class BikerDispatchState {
     bool? isOnline,
     bool? isTogglingOnline,
     bool? isRespondingOffer,
+    bool? isLocatingUser,
     WalletSummary? wallet,
     List<CampusZone>? zones,
     List<DemandZone>? demandZones,
+    LatLng? userLocation,
+    double? userAccuracyMeters,
+    String? locationStatusMessage,
     LatLng? bikerPosition,
     List<LatLng>? recordedTrail,
     IncomingTripOffer? incomingOffer,
     int? offerSecondsLeft,
     String? errorMessage,
+    bool clearLocationStatus = false,
     bool clearOffer = false,
     bool clearError = false,
   }) {
@@ -58,9 +71,14 @@ class BikerDispatchState {
       isOnline: isOnline ?? this.isOnline,
       isTogglingOnline: isTogglingOnline ?? this.isTogglingOnline,
       isRespondingOffer: isRespondingOffer ?? this.isRespondingOffer,
+      isLocatingUser: isLocatingUser ?? this.isLocatingUser,
       wallet: wallet ?? this.wallet,
       zones: zones ?? this.zones,
       demandZones: demandZones ?? this.demandZones,
+      userLocation: userLocation ?? this.userLocation,
+      userAccuracyMeters: userAccuracyMeters ?? this.userAccuracyMeters,
+      locationStatusMessage:
+          clearLocationStatus ? null : (locationStatusMessage ?? this.locationStatusMessage),
       bikerPosition: bikerPosition ?? this.bikerPosition,
       recordedTrail: recordedTrail ?? this.recordedTrail,
       incomingOffer: clearOffer ? null : (incomingOffer ?? this.incomingOffer),
@@ -74,10 +92,9 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
   BikerDispatchController({
     required this.repository,
     required this.socketClient,
-    CurrentPositionFetcher? positionFetcher,
+    this.positionFetcher,
     this.enableLocationStream = true,
-  })  : _positionFetcher = positionFetcher ?? _defaultPositionFetcher,
-        super(const BikerDispatchState()) {
+  }) : super(const BikerDispatchState()) {
     _recorder = MotionRecorder(
       uploader: repository.uploadMotionBatch,
       realtimeEmitter: socketClient.emitLocationUpdate,
@@ -87,8 +104,11 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
       onSampleRecorded: (sample) {
         final nextPos = LatLng(sample.latitude, sample.longitude);
         state = state.copyWith(
+          userLocation: nextPos,
+          userAccuracyMeters: sample.accuracyMeters,
           bikerPosition: nextPos,
           recordedTrail: [...state.recordedTrail, nextPos],
+          clearLocationStatus: true,
         );
       },
     );
@@ -105,27 +125,126 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
 
   final BikerDispatchRepository repository;
   final FudSocketClient socketClient;
-  final CurrentPositionFetcher _positionFetcher;
+  final CurrentPositionFetcher? positionFetcher;
   final bool enableLocationStream;
 
   late final MotionRecorder _recorder;
   late final BikerMotionTracker _tracker;
   StreamSubscription<IncomingTripOffer>? _offerSub;
   StreamSubscription<Map<String, dynamic>>? _walletSub;
+  StreamSubscription<Position>? _previewGpsSub;
   Timer? _offerCountdownTimer;
   Timer? _walletCheckTimer;
 
-  static Future<LatLng> _defaultPositionFetcher() async {
-    try {
-      final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.bestForNavigation,
-          timeLimit: Duration(seconds: 6),
-        ),
+  Future<({LatLng point, double? accuracy})?> _acquireLiveDeviceGps({
+    bool openSettingsIfBlocked = false,
+  }) async {
+    if (positionFetcher != null) {
+      final point = await positionFetcher!();
+      return (point: point, accuracy: 8.0);
+    }
+
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      state = state.copyWith(
+        locationStatusMessage: 'GPS is off — tap to enable device Location.',
       );
-      return LatLng(pos.latitude, pos.longitude);
+      if (openSettingsIfBlocked) {
+        await Geolocator.openLocationSettings();
+      }
+      return null;
+    }
+
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+
+    if (permission == LocationPermission.denied) {
+      state = state.copyWith(
+        locationStatusMessage: 'Allow GPS permission to show your live location.',
+      );
+      return null;
+    }
+
+    if (permission == LocationPermission.deniedForever) {
+      state = state.copyWith(
+        locationStatusMessage: 'Location blocked — tap to open App Settings.',
+      );
+      if (openSettingsIfBlocked) {
+        await Geolocator.openAppSettings();
+      }
+      return null;
+    }
+
+    state = state.copyWith(clearLocationStatus: true);
+
+    try {
+      final lastKnown = await Geolocator.getLastKnownPosition();
+      if (lastKnown != null && mounted) {
+        final instant = LatLng(lastKnown.latitude, lastKnown.longitude);
+        state = state.copyWith(
+          userLocation: instant,
+          userAccuracyMeters: lastKnown.accuracy,
+          bikerPosition: instant,
+        );
+      }
+    } catch (_) {}
+
+    final pos = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        timeLimit: Duration(seconds: 12),
+      ),
+    );
+    return (point: LatLng(pos.latitude, pos.longitude), accuracy: pos.accuracy);
+  }
+
+  void _startPreviewLocationStream() {
+    if (!enableLocationStream || positionFetcher != null || _previewGpsSub != null) return;
+    _previewGpsSub = Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        distanceFilter: 5,
+      ),
+    ).listen(
+      (pos) {
+        if (!mounted) return;
+        final live = LatLng(pos.latitude, pos.longitude);
+        state = state.copyWith(
+          userLocation: live,
+          userAccuracyMeters: pos.accuracy,
+          bikerPosition: live,
+          clearLocationStatus: true,
+        );
+      },
+      onError: (_) {},
+    );
+  }
+
+  Future<void> refreshCurrentLocation({bool openSettingsIfBlocked = true}) async {
+    state = state.copyWith(isLocatingUser: true);
+    try {
+      final fix = await _acquireLiveDeviceGps(openSettingsIfBlocked: openSettingsIfBlocked);
+      if (fix != null && mounted) {
+        state = state.copyWith(
+          isLocatingUser: false,
+          userLocation: fix.point,
+          userAccuracyMeters: fix.accuracy,
+          bikerPosition: fix.point,
+          clearLocationStatus: true,
+        );
+        _startPreviewLocationStream();
+      } else if (mounted) {
+        state = state.copyWith(isLocatingUser: false);
+      }
     } catch (_) {
-      return FudCampusMap.fudCampusCenter;
+      if (mounted) {
+        state = state.copyWith(
+          isLocatingUser: false,
+          locationStatusMessage: 'Waiting for GPS signal — tap to retry.',
+        );
+      }
     }
   }
 
@@ -158,7 +277,6 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
       );
     }
 
-    // Fetch full ledger summary silently so earnings & transaction history stay in sync too
     refreshWalletSilently();
   }
 
@@ -213,6 +331,11 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
       demandZones: demandZones ?? state.demandZones,
       clearError: wallet?.canGoOnlineByWallet ?? false,
     );
+
+    // Immediately lock onto the biker's live GPS location on startup (even before going online)
+    if (enableLocationStream) {
+      unawaited(refreshCurrentLocation(openSettingsIfBlocked: false));
+    }
   }
 
   Future<void> toggleOnline() async {
@@ -248,14 +371,21 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
 
     state = state.copyWith(isTogglingOnline: true, clearError: true);
     try {
-      final pos = await _positionFetcher();
-      await repository.goOnline(lat: pos.latitude, lng: pos.longitude);
+      final fix = await _acquireLiveDeviceGps(openSettingsIfBlocked: false);
+      final pos = fix?.point ?? state.userLocation ?? FudCampusMap.fudCampusCenter;
+      await repository.goOnline(
+        lat: pos.latitude,
+        lng: pos.longitude,
+        accuracyMeters: fix?.accuracy ?? state.userAccuracyMeters ?? 8.0,
+      );
       if (enableLocationStream) {
         await _tracker.start();
       }
       state = state.copyWith(
         isOnline: true,
         isTogglingOnline: false,
+        userLocation: fix?.point ?? state.userLocation,
+        userAccuracyMeters: fix?.accuracy ?? state.userAccuracyMeters,
         bikerPosition: pos,
       );
     } catch (_) {
@@ -277,7 +407,6 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     _offerCountdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (state.offerSecondsLeft <= 1) {
         timer.cancel();
-        // Notify backend immediately so the offer cascades to the next available biker
         declineCurrentOffer();
       } else {
         state = state.copyWith(offerSecondsLeft: state.offerSecondsLeft - 1);
@@ -322,6 +451,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     _walletCheckTimer?.cancel();
     _offerSub?.cancel();
     _walletSub?.cancel();
+    _previewGpsSub?.cancel();
     _tracker.stop();
     super.dispose();
   }

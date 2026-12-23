@@ -318,29 +318,83 @@ class _BikerDispatchScreenState extends ConsumerState<BikerDispatchScreen>
             children: [
               FudCampusMap(
                 useNetworkTiles: widget.useNetworkMapTiles,
-                initialCenter: dispatch.bikerPosition,
+                initialCenter: dispatch.userLocation ?? dispatch.bikerPosition,
                 zones: dispatch.zones,
                 demandZones: dispatch.demandZones,
-                pickupPoint: dispatch.bikerPosition,
+                userLocation: dispatch.userLocation,
+                userAccuracyMeters: dispatch.userAccuracyMeters,
+                isLocatingUser: dispatch.isLocatingUser,
+                onRequestCurrentLocation: controller.refreshCurrentLocation,
+                pickupPoint: dispatch.userLocation == null ? dispatch.bikerPosition : null,
                 motionTrail: dispatch.recordedTrail,
               ),
-              if (dispatch.isOnline)
-                Positioned(
-                  top: 12,
-                  left: 12,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: FudColors.surface,
-                      borderRadius: BorderRadius.circular(FudTheme.radiusSm),
-                      border: Border.all(color: FudColors.outlineVariant),
+              Positioned(
+                top: 12,
+                left: 12,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    GestureDetector(
+                      onTap: controller.refreshCurrentLocation,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: dispatch.locationStatusMessage != null
+                              ? FudColors.warningContainer
+                              : FudColors.surface,
+                          borderRadius: BorderRadius.circular(FudTheme.radiusSm),
+                          border: Border.all(
+                            color: dispatch.locationStatusMessage != null
+                                ? FudColors.warning
+                                : FudColors.outlineVariant,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              dispatch.locationStatusMessage != null
+                                  ? Icons.location_disabled
+                                  : Icons.gps_fixed,
+                              size: 14,
+                              color: dispatch.locationStatusMessage != null
+                                  ? FudColors.onWarningContainer
+                                  : const Color(0xFF1A73E8),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              dispatch.locationStatusMessage ??
+                                  (dispatch.userAccuracyMeters != null
+                                      ? 'Live GPS ±${dispatch.userAccuracyMeters!.round()}m'
+                                      : 'Locating GPS...'),
+                              style: FudTypography.labelSm(
+                                color: dispatch.locationStatusMessage != null
+                                    ? FudColors.onWarningContainer
+                                    : FudColors.onSurface,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                    child: Text(
-                      'GPS Motion Log: ${dispatch.recordedTrail.length} pts',
-                      style: FudTypography.labelSm(color: FudColors.primary),
-                    ),
-                  ),
+                    if (dispatch.isOnline) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: FudColors.surface,
+                          borderRadius: BorderRadius.circular(FudTheme.radiusSm),
+                          border: Border.all(color: FudColors.outlineVariant),
+                        ),
+                        child: Text(
+                          'GPS Motion Log: ${dispatch.recordedTrail.length} pts',
+                          style: FudTypography.labelSm(color: FudColors.primary),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
+              ),
             ],
           ),
         ),
