@@ -26,6 +26,11 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>FUD Bike Biker uses your live GPS location to match you with nearby students on campus and record accurate trip routes.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

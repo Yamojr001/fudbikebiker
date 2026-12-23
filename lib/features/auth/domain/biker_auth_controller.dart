@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fud_core/fud_core.dart';
 import '../data/biker_auth_repository.dart';
@@ -88,10 +89,10 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
         isSubmitting: false,
         otpSentToEmail: email.trim().toLowerCase(),
       );
-    } catch (_) {
+    } catch (e) {
       state = state.copyWith(
         isSubmitting: false,
-        errorMessage: 'Could not send OTP. Check email or wait a few minutes.',
+        errorMessage: _formatError(e, fallback: 'Could not send OTP. Check email or wait a few minutes.'),
       );
     }
   }
@@ -191,6 +192,21 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
 
     socketClient.connect();
     state = BikerAuthState(stage: BikerAuthStage.verifiedActive, user: user);
+  }
+
+  String _formatError(Object error, {required String fallback}) {
+    if (error is DioException) {
+      final data = error.response?.data;
+      if (data is Map && data['message'] != null) {
+        final msg = data['message'];
+        return msg is List ? msg.join(', ') : msg.toString();
+      }
+      if (error.type == DioExceptionType.connectionError ||
+          error.type == DioExceptionType.connectionTimeout) {
+        return 'Cannot reach FUD Bike API server. Make sure the backend is running.';
+      }
+    }
+    return fallback;
   }
 
   @override
