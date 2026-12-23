@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fud_core/fud_core.dart';
@@ -20,15 +21,33 @@ class BikerEarningsScreen extends ConsumerStatefulWidget {
 class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
     with WidgetsBindingObserver {
   bool _pendingCheckoutReturn = false;
+  StreamSubscription<Map<String, dynamic>>? _walletSocketSub;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final socket = ref.read(fudSocketClientProvider);
+    _walletSocketSub = socket.walletUpdatedStream.listen((payload) {
+      ref.invalidate(bikerWalletProvider);
+      final deltaKobo = (payload['deltaKobo'] as num?)?.toInt() ?? 0;
+      if (deltaKobo > 0 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${NairaFormatter.formatKobo(deltaKobo)} received in your Fee Wallet.',
+            ),
+            backgroundColor: FudColors.primary,
+          ),
+        );
+      }
+    });
+    socket.requestWalletCheck();
   }
 
   @override
   void dispose() {
+    _walletSocketSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

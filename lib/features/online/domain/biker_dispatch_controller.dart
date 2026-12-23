@@ -89,6 +89,14 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
       },
     );
     _offerSub = socketClient.tripOfferStream.listen(receiveOffer);
+    _walletSub = socketClient.walletUpdatedStream.listen(_handleWalletSocketUpdate);
+    if (enableLocationStream) {
+      _walletCheckTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+        if (!socketClient.requestWalletCheck()) {
+          refreshWalletSilently();
+        }
+      });
+    }
   }
 
   final BikerDispatchRepository repository;
@@ -99,7 +107,9 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
   late final MotionRecorder _recorder;
   late final BikerMotionTracker _tracker;
   StreamSubscription<IncomingTripOffer>? _offerSub;
+  StreamSubscription<Map<String, dynamic>>? _walletSub;
   Timer? _offerCountdownTimer;
+  Timer? _walletCheckTimer;
 
   static Future<LatLng> _defaultPositionFetcher() async {
     try {
@@ -117,6 +127,47 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
 
   void bindActiveTripForTelemetry(String? tripId) {
     _tracker.setActiveTripId(tripId);
+  }
+
+  void _handleWalletSocketUpdate(Map<String, dynamic> payload) {
+    final balanceKobo = (payload['balanceKobo'] as num?)?.toInt();
+    final canGoOnline = payload['canGoOnlineByWallet'] as bool?;
+    final current = state.wallet;
+
+    if (current != null && balanceKobo != null) {
+      final updated = WalletSummary(
+        accountId: current.accountId,
+        accountType: current.accountType,
+        balanceKobo: balanceKobo,
+        minOnlineBalanceKobo:
+            (payload['minOnlineBalanceKobo'] as num?)?.toInt() ?? current.minOnlineBalanceKobo,
+        canGoOnlineByWallet: canGoOnline ?? (balanceKobo >= current.minOnlineBalanceKobo),
+        appFeePerRideKobo: current.appFeePerRideKobo,
+        todayWalletEarningsKobo: current.todayWalletEarningsKobo,
+        weekWalletEarningsKobo: current.weekWalletEarningsKobo,
+        todayCashFeeDeductionsCount: current.todayCashFeeDeductionsCount,
+        transactions: current.transactions,
+      );
+      state = state.copyWith(
+        wallet: updated,
+        clearError: updated.canGoOnlineByWallet,
+      );
+    }
+
+    // Fetch full ledger summary silently so earnings & transaction history stay in sync too
+    refreshWalletSilently();
+  }
+
+  Future<void> refreshWalletSilently() async {
+    try {
+      final fresh = await repository.fetchWalletSummary();
+      state = state.copyWith(
+        wallet: fresh,
+        clearError: fresh.canGoOnlineByWallet && (state.errorMessage?.contains('Fee Wallet') ?? false),
+      );
+    } catch (_) {
+      // Keep last known wallet state quietly on transient network hiccup
+    }
   }
 
   Future<void> loadDashboard() async {
@@ -238,7 +289,9 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
   @override
   void dispose() {
     _offerCountdownTimer?.cancel();
+    _walletCheckTimer?.cancel();
     _offerSub?.cancel();
+    _walletSub?.cancel();
     _tracker.stop();
     super.dispose();
   }
