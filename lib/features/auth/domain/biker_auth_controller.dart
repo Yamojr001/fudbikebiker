@@ -203,7 +203,7 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
       }
       if (error.type == DioExceptionType.connectionError ||
           error.type == DioExceptionType.connectionTimeout) {
-        return 'Cannot reach FUD Bike API server. Make sure the backend is running.';
+        return 'Cannot reach API (${repository.apiClient.config.apiBaseUrl}). Make sure the backend is running.';
       }
     }
     return fallback;
