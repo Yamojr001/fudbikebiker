@@ -365,7 +365,9 @@ class _BikerDispatchScreenState extends ConsumerState<BikerDispatchScreen>
                             Text(
                               dispatch.locationStatusMessage ??
                                   (dispatch.userAccuracyMeters != null
-                                      ? 'Live GPS ±${dispatch.userAccuracyMeters!.round()}m'
+                                      ? (dispatch.userAccuracyMeters! >= 1000
+                                          ? 'Live Location ±${(dispatch.userAccuracyMeters! / 1000).toStringAsFixed(1)}km'
+                                          : 'Live GPS ±${dispatch.userAccuracyMeters!.round()}m')
                                       : 'Locating GPS...'),
                               style: FudTypography.labelSm(
                                 color: dispatch.locationStatusMessage != null

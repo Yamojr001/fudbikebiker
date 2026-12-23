@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fud_core/fud_core.dart';
 import 'package:geolocator/geolocator.dart';
@@ -101,6 +102,16 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     );
     _tracker = BikerMotionTracker(
       recorder: _recorder,
+      onRawPosition: (pos) {
+        if (!mounted) return;
+        final live = LatLng(pos.latitude, pos.longitude);
+        state = state.copyWith(
+          userLocation: live,
+          userAccuracyMeters: pos.accuracy > 0 ? pos.accuracy : state.userAccuracyMeters,
+          bikerPosition: live,
+          clearLocationStatus: true,
+        );
+      },
       onSampleRecorded: (sample) {
         final nextPos = LatLng(sample.latitude, sample.longitude);
         state = state.copyWith(
@@ -179,41 +190,110 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
 
     state = state.copyWith(clearLocationStatus: true);
 
+    ({LatLng point, double? accuracy})? bestFix;
+
+    // Tier 0: instant last-known location (0ms, accepts any accuracy indoors or outdoors)
     try {
       final lastKnown = await Geolocator.getLastKnownPosition();
-      if (lastKnown != null && mounted) {
-        final instant = LatLng(lastKnown.latitude, lastKnown.longitude);
-        state = state.copyWith(
-          userLocation: instant,
-          userAccuracyMeters: lastKnown.accuracy,
-          bikerPosition: instant,
+      if (lastKnown != null) {
+        bestFix = (
+          point: LatLng(lastKnown.latitude, lastKnown.longitude),
+          accuracy: lastKnown.accuracy > 0 ? lastKnown.accuracy : null,
         );
+        if (mounted) {
+          state = state.copyWith(
+            userLocation: bestFix.point,
+            userAccuracyMeters: bestFix.accuracy,
+            bikerPosition: bestFix.point,
+          );
+        }
       }
     } catch (_) {}
 
-    final pos = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.bestForNavigation,
-        timeLimit: Duration(seconds: 12),
-      ),
-    );
-    return (point: LatLng(pos.latitude, pos.longitude), accuracy: pos.accuracy);
+    // Tier 1: coarse/low-power fix (works indoors, on cell towers/Wi-Fi, and Approximate permission)
+    try {
+      final lowPos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.low,
+          timeLimit: Duration(seconds: 6),
+        ),
+      );
+      bestFix = (
+        point: LatLng(lowPos.latitude, lowPos.longitude),
+        accuracy: lowPos.accuracy > 0 ? lowPos.accuracy : null,
+      );
+      if (mounted) {
+        state = state.copyWith(
+          userLocation: bestFix.point,
+          userAccuracyMeters: bestFix.accuracy,
+          bikerPosition: bestFix.point,
+        );
+      }
+    } catch (_) {
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        try {
+          final lmPos = await Geolocator.getCurrentPosition(
+            locationSettings: AndroidSettings(
+              accuracy: LocationAccuracy.low,
+              forceLocationManager: true,
+              timeLimit: const Duration(seconds: 6),
+            ),
+          );
+          bestFix = (
+            point: LatLng(lmPos.latitude, lmPos.longitude),
+            accuracy: lmPos.accuracy > 0 ? lmPos.accuracy : null,
+          );
+        } catch (_) {}
+      }
+    }
+
+    // Tier 2: background high-accuracy GPS refinement without discarding coarse fix
+    unawaited(_refineToHighAccuracyGps());
+
+    return bestFix;
+  }
+
+  Future<void> _refineToHighAccuracyGps() async {
+    try {
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
+      if (!mounted) return;
+      final refined = LatLng(pos.latitude, pos.longitude);
+      state = state.copyWith(
+        userLocation: refined,
+        userAccuracyMeters: pos.accuracy > 0 ? pos.accuracy : state.userAccuracyMeters,
+        bikerPosition: refined,
+        clearLocationStatus: true,
+      );
+    } catch (_) {
+      // Keep the coarse/network location already shown on the map
+    }
   }
 
   void _startPreviewLocationStream() {
     if (!enableLocationStream || positionFetcher != null || _previewGpsSub != null) return;
-    _previewGpsSub = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.bestForNavigation,
-        distanceFilter: 5,
-      ),
-    ).listen(
+    final LocationSettings settings = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+        ? AndroidSettings(
+            accuracy: LocationAccuracy.medium,
+            distanceFilter: 0,
+            intervalDuration: const Duration(seconds: 4),
+          )
+        : const LocationSettings(
+            accuracy: LocationAccuracy.medium,
+            distanceFilter: 0,
+          );
+
+    _previewGpsSub = Geolocator.getPositionStream(locationSettings: settings).listen(
       (pos) {
         if (!mounted) return;
         final live = LatLng(pos.latitude, pos.longitude);
         state = state.copyWith(
           userLocation: live,
-          userAccuracyMeters: pos.accuracy,
+          userAccuracyMeters: pos.accuracy > 0 ? pos.accuracy : state.userAccuracyMeters,
           bikerPosition: live,
           clearLocationStatus: true,
         );

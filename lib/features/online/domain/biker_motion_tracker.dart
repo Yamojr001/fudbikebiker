@@ -10,10 +10,12 @@ class BikerMotionTracker {
   BikerMotionTracker({
     required this.recorder,
     this.onSampleRecorded,
+    this.onRawPosition,
   });
 
   final MotionRecorder recorder;
   final ValueChanged<MotionSample>? onSampleRecorded;
+  final ValueChanged<Position>? onRawPosition;
 
   StreamSubscription<Position>? _positionSub;
   Timer? _flushTimer;
@@ -67,6 +69,8 @@ class BikerMotionTracker {
       locationSettings: _buildLocationSettings(),
     ).listen(
       (position) {
+        // Always report raw position (even low/coarse accuracy indoors) so map dot stays live everywhere
+        onRawPosition?.call(position);
         final recorded = recorder.ingestRawReading(
           latitude: position.latitude,
           longitude: position.longitude,
