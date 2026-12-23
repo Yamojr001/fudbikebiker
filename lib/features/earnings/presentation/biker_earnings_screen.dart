@@ -10,7 +10,7 @@ final bikerWalletProvider = FutureProvider<WalletSummary>((ref) {
 });
 
 /// Matches Stitch screen: `Biker — Earnings & Fee Wallet`
-/// Adjusted for confirmed biker-charged ₦10 app fee model with Paystack Fee Wallet top-up.
+/// Live data-driven earnings summary, interactive 7-day chart, Fee Wallet top-up, and ledger.
 class BikerEarningsScreen extends ConsumerStatefulWidget {
   const BikerEarningsScreen({super.key});
 
@@ -21,6 +21,7 @@ class BikerEarningsScreen extends ConsumerStatefulWidget {
 class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
     with WidgetsBindingObserver {
   StreamSubscription<Map<String, dynamic>>? _walletSocketSub;
+  int? _selectedDayIndex;
 
   @override
   void initState() {
@@ -60,9 +61,42 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
     }
   }
 
-  Future<void> _openFeeWalletTopUp(BuildContext context, WidgetRef ref) async {
+  List<DailyEarningsPoint> _resolveSevenDaySeries(WalletSummary wallet) {
+    if (wallet.dailyEarnings.isNotEmpty) {
+      return wallet.dailyEarnings;
+    }
+    // Fallback to 7 real calendar days ending today (all ₦0) when API has not returned buckets
+    const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const shortLabels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    return List.generate(7, (idx) {
+      final day = today.subtract(Duration(days: 6 - idx));
+      final dateStr =
+          '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+      return DailyEarningsPoint(
+        date: dateStr,
+        dayLabel: dayLabels[day.weekday - 1],
+        shortLabel: shortLabels[day.weekday - 1],
+        walletNetKobo: 0,
+        cashNetKobo: 0,
+        totalNetKobo: 0,
+        appFeesKobo: 0,
+        tripsCount: 0,
+        isToday: idx == 6,
+      );
+    });
+  }
+
+  Future<void> _openFeeWalletTopUp(
+    BuildContext context,
+    WidgetRef ref,
+    WalletSummary wallet,
+  ) async {
     const presets = [50000, 100000, 200000, 500000];
     int selected = 100000;
+    final minBalanceLabel = NairaFormatter.formatKobo(wallet.minOnlineBalanceKobo);
+    final feeLabel = NairaFormatter.formatKobo(wallet.appFeePerRideKobo);
 
     await showModalBottomSheet<void>(
       context: context,
@@ -80,7 +114,7 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
               Text('Top Up Fee Wallet', style: FudTypography.headlineSm()),
               const SizedBox(height: 4),
               Text(
-                'Keep your Fee Wallet at ₦10 or above so cash-trip ₦10 app fees settle smoothly and you stay online.',
+                'Keep your Fee Wallet at $minBalanceLabel or above so cash-trip $feeLabel app fees settle smoothly and you stay online.',
                 style: FudTypography.bodySm(),
               ),
               const SizedBox(height: 14),
@@ -135,16 +169,20 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
   @override
   Widget build(BuildContext context) {
     final walletAsync = ref.watch(bikerWalletProvider);
+    final appFeeKobo = walletAsync.valueOrNull?.appFeePerRideKobo ?? 1000;
 
     return Scaffold(
       backgroundColor: FudColors.background,
       appBar: AppBar(
         title: Text('Earnings & Fees', style: FudTypography.headlineSm()),
-        actions: const [
+        actions: [
           Padding(
-            padding: EdgeInsets.only(right: 16),
+            padding: const EdgeInsets.only(right: 16),
             child: Center(
-              child: FudStatusBadge(label: '₦10 App Fee / Ride', tone: FudBadgeTone.primary),
+              child: FudStatusBadge(
+                label: '${NairaFormatter.formatKobo(appFeeKobo)} App Fee / Ride',
+                tone: FudBadgeTone.primary,
+              ),
             ),
           ),
         ],
@@ -160,8 +198,34 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
           onRetry: () => ref.invalidate(bikerWalletProvider),
         ),
         data: (wallet) {
-          final todayCashFees = (wallet.todayCashFeeDeductionsCount ?? 0) * 1000;
+          final todayCashFees =
+              (wallet.todayCashFeeDeductionsCount ?? 0) * wallet.appFeePerRideKobo;
           final lowBalance = !wallet.canGoOnlineByWallet;
+
+          final todayWalletKobo = wallet.todayWalletEarningsKobo ?? 0;
+          final todayCashKobo = wallet.todayCashEarningsKobo ?? 0;
+          final todayTotalKobo =
+              wallet.todayTotalEarningsKobo ?? (todayWalletKobo + todayCashKobo);
+          final todayTrips = wallet.todayTripsCount ?? 0;
+
+          final weekWalletKobo = wallet.weekWalletEarningsKobo ?? 0;
+          final weekCashKobo = wallet.weekCashEarningsKobo ?? 0;
+          final weekTotalKobo =
+              wallet.weekTotalEarningsKobo ?? (weekWalletKobo + weekCashKobo);
+          final weekTrips = wallet.weekTripsCount ?? 0;
+          final weekAppFeesKobo = wallet.weekAppFeesKobo ?? 0;
+
+          final days = _resolveSevenDaySeries(wallet);
+          final selectedIdx =
+              (_selectedDayIndex ?? (days.length - 1)).clamp(0, days.length - 1);
+          final selectedDay = days[selectedIdx];
+          final maxDailyNet = days.fold<int>(
+            0,
+            (best, day) => day.totalNetKobo > best ? day.totalNetKobo : best,
+          );
+
+          final minBalanceLabel = NairaFormatter.formatKobo(wallet.minOnlineBalanceKobo);
+          final feeLabel = NairaFormatter.formatKobo(wallet.appFeePerRideKobo);
 
           return RefreshIndicator(
             onRefresh: () async {
@@ -174,7 +238,7 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                // Today & This Week Totals
+                // Today & Last 7 Days Real Totals
                 Row(
                   children: [
                     Expanded(
@@ -184,11 +248,18 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Today (Wallet Net)', style: FudTypography.labelSm()),
+                              Text('Today (Net)', style: FudTypography.labelSm()),
                               const SizedBox(height: 4),
                               NairaText(
-                                kobo: wallet.todayWalletEarningsKobo ?? 0,
+                                kobo: todayTotalKobo,
                                 style: FudTypography.metricMd(),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '$todayTrips ${todayTrips == 1 ? 'trip' : 'trips'} • W ${NairaFormatter.formatKobo(todayWalletKobo)} · C ${NairaFormatter.formatKobo(todayCashKobo)}',
+                                style: FudTypography.bodySm(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ],
                           ),
@@ -203,11 +274,18 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('This Week', style: FudTypography.labelSm()),
+                              Text('Last 7 Days', style: FudTypography.labelSm()),
                               const SizedBox(height: 4),
                               NairaText(
-                                kobo: wallet.weekWalletEarningsKobo ?? 0,
+                                kobo: weekTotalKobo,
                                 style: FudTypography.metricMd(color: FudColors.primary),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '$weekTrips ${weekTrips == 1 ? 'trip' : 'trips'} • Fees ${NairaFormatter.formatKobo(weekAppFeesKobo)}',
+                                style: FudTypography.bodySm(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ],
                           ),
@@ -218,7 +296,7 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
                 ),
                 const SizedBox(height: 14),
 
-                // 7-Day Activity Bar Chart
+                // Live Interactive 7-Day Daily Earnings Chart
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
@@ -229,64 +307,82 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text('Daily Earnings', style: FudTypography.titleMd()),
-                            Text('Last 7 days', style: FudTypography.bodySm()),
+                            Text(
+                              selectedDay.isToday
+                                  ? 'Today (${selectedDay.dayLabel})'
+                                  : '${selectedDay.dayLabel} · ${selectedDay.date}',
+                              style: FudTypography.labelSm(color: FudColors.primary),
+                            ),
                           ],
+                        ),
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: FudColors.background,
+                            borderRadius: BorderRadius.circular(FudTheme.radiusSm),
+                            border: Border.all(color: FudColors.outlineVariant),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  NairaText(
+                                    kobo: selectedDay.totalNetKobo,
+                                    style: FudTypography.metricMd(color: FudColors.onSurface),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${selectedDay.tripsCount} ${selectedDay.tripsCount == 1 ? 'completed ride' : 'completed rides'}',
+                                    style: FudTypography.bodySm(),
+                                  ),
+                                ],
+                              ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    'Wallet ${NairaFormatter.formatKobo(selectedDay.walletNetKobo)} · Cash ${NairaFormatter.formatKobo(selectedDay.cashNetKobo)}',
+                                    style: FudTypography.labelSm(color: FudColors.onSurface),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'App Fees: ${NairaFormatter.formatKobo(selectedDay.appFeesKobo)}',
+                                    style: FudTypography.bodySm(),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 14),
                         SizedBox(
-                          height: 112,
+                          height: 124,
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                              for (final (day, ratio, highlight) in const [
-                                ('M', 0.45, false),
-                                ('T', 0.62, false),
-                                ('W', 0.54, false),
-                                ('T', 0.78, false),
-                                ('F', 0.70, false),
-                                ('S', 0.40, false),
-                                ('S', 0.88, true),
-                              ])
+                              for (int i = 0; i < days.length; i++)
                                 Expanded(
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                                    child: Column(
-                                      mainAxisAlignment: MainAxisAlignment.end,
-                                      children: [
-                                        Expanded(
-                                          child: Align(
-                                            alignment: Alignment.bottomCenter,
-                                            child: FractionallySizedBox(
-                                              heightFactor: ratio,
-                                              child: Container(
-                                                decoration: BoxDecoration(
-                                                  color: highlight
-                                                      ? FudColors.primary
-                                                      : FudColors.primaryContainer,
-                                                  borderRadius: BorderRadius.circular(
-                                                    FudTheme.radiusSm,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          day,
-                                          style: FudTypography.labelSm(
-                                            color: highlight
-                                                ? FudColors.primary
-                                                : FudColors.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                                  child: _DailyEarningsBar(
+                                    key: Key('earnings_bar_$i'),
+                                    point: days[i],
+                                    maxNetKobo: maxDailyNet,
+                                    selected: i == selectedIdx,
+                                    onTap: () => setState(() => _selectedDayIndex = i),
                                   ),
                                 ),
                             ],
                           ),
                         ),
+                        if (maxDailyNet == 0) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            'No completed ride earnings in the last 7 days yet. Go online to start earning.',
+                            style: FudTypography.bodySm(),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -321,7 +417,7 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  '${wallet.todayCashFeeDeductionsCount ?? 0} cash rides today × ₦10 app fee. Keep wallet at ₦10 or above to stay online.',
+                                  '${wallet.todayCashFeeDeductionsCount ?? 0} cash rides today × $feeLabel app fee. Keep wallet at $minBalanceLabel or above to stay online.',
                                   style: FudTypography.bodySm(
                                     color: FudColors.onWarningContainer,
                                   ),
@@ -343,12 +439,15 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            'Fee Wallet Balance: ${NairaFormatter.formatKobo(wallet.balanceKobo)}',
-                            style: FudTypography.labelMd(color: FudColors.onWarningContainer),
+                          Expanded(
+                            child: Text(
+                              'Fee Wallet Balance: ${NairaFormatter.formatKobo(wallet.balanceKobo)}',
+                              style: FudTypography.labelMd(color: FudColors.onWarningContainer),
+                            ),
                           ),
+                          const SizedBox(width: 8),
                           FilledButton(
-                            onPressed: () => _openFeeWalletTopUp(context, ref),
+                            onPressed: () => _openFeeWalletTopUp(context, ref, wallet),
                             style: FilledButton.styleFrom(
                               minimumSize: const Size(0, 38),
                               padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -388,12 +487,12 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
                 ),
                 const SizedBox(height: 8),
                 if (wallet.transactions.isEmpty)
-                  const Card(
+                  Card(
                     child: Padding(
-                      padding: EdgeInsets.all(16),
+                      padding: const EdgeInsets.all(16),
                       child: FudStateView.empty(
                         title: 'No ledger entries yet',
-                        message: 'Wallet payouts and ₦10 cash-trip app fees appear here.',
+                        message: 'Wallet payouts and $feeLabel cash-trip app fees appear here.',
                       ),
                     ),
                   )
@@ -432,6 +531,97 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _DailyEarningsBar extends StatelessWidget {
+  const _DailyEarningsBar({
+    super.key,
+    required this.point,
+    required this.maxNetKobo,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final DailyEarningsPoint point;
+  final int maxNetKobo;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasEarnings = point.totalNetKobo > 0 && maxNetKobo > 0;
+    final ratio = hasEarnings ? (point.totalNetKobo / maxNetKobo).clamp(0.14, 1.0) : 0.0;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '${point.dayLabel}: ${NairaFormatter.formatKobo(point.totalNetKobo)}',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(FudTheme.radiusSm),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              SizedBox(
+                height: 16,
+                child: hasEarnings && selected
+                    ? FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          NairaFormatter.formatKobo(point.totalNetKobo),
+                          style: FudTypography.labelSm(color: FudColors.primary),
+                        ),
+                      )
+                    : null,
+              ),
+              const SizedBox(height: 4),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: hasEarnings
+                      ? FractionallySizedBox(
+                          heightFactor: ratio,
+                          widthFactor: 1,
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? FudColors.primary
+                                  : FudColors.primaryContainer,
+                              borderRadius: BorderRadius.circular(FudTheme.radiusSm),
+                              border: selected
+                                  ? Border.all(color: FudColors.primaryDark, width: 1)
+                                  : null,
+                            ),
+                          ),
+                        )
+                      : Container(
+                          height: 4,
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? FudColors.primary
+                                : FudColors.outlineVariant,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                point.dayLabel,
+                style: FudTypography.labelSm(
+                  color: selected ? FudColors.primary : FudColors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

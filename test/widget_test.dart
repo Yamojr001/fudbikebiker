@@ -7,6 +7,7 @@ import 'package:fud_biker_app/features/active_trip/domain/biker_active_trip_cont
 import 'package:fud_biker_app/features/active_trip/presentation/biker_active_trip_screen.dart';
 import 'package:fud_biker_app/features/auth/data/biker_auth_repository.dart';
 import 'package:fud_biker_app/features/auth/presentation/biker_status_gate_screen.dart';
+import 'package:fud_biker_app/features/earnings/presentation/biker_earnings_screen.dart';
 import 'package:fud_biker_app/features/online/data/biker_dispatch_repository.dart';
 import 'package:fud_biker_app/features/online/domain/biker_dispatch_controller.dart';
 import 'package:fud_biker_app/features/online/presentation/biker_dispatch_screen.dart';
@@ -299,5 +300,132 @@ void main() {
 
     expect(find.text('Dispatch Access Suspended'), findsOneWidget);
     expect(find.text('Suspended pending security inquiry'), findsOneWidget);
+  });
+
+  testWidgets('BikerEarningsScreen renders live 7-day data bars and updates breakdown on tap',
+      (tester) async {
+    final storage = InMemoryTokenStorage();
+    final socket = FudSocketClient(config: testConfig, tokenStorage: storage);
+
+    const liveSummary = WalletSummary(
+      accountId: 'acc_b',
+      accountType: 'BIKER_WALLET',
+      balanceKobo: 100000,
+      minOnlineBalanceKobo: 1000,
+      canGoOnlineByWallet: true,
+      appFeePerRideKobo: 1000,
+      todayWalletEarningsKobo: 19000,
+      todayCashEarningsKobo: 14000,
+      todayTotalEarningsKobo: 33000,
+      todayTripsCount: 2,
+      weekWalletEarningsKobo: 33000,
+      weekCashEarningsKobo: 14000,
+      weekTotalEarningsKobo: 47000,
+      weekTripsCount: 3,
+      weekAppFeesKobo: 3000,
+      todayCashFeeDeductionsCount: 1,
+      dailyEarnings: [
+        DailyEarningsPoint(
+          date: '2026-12-17',
+          dayLabel: 'Thu',
+          shortLabel: 'T',
+          walletNetKobo: 0,
+          cashNetKobo: 0,
+          totalNetKobo: 0,
+          appFeesKobo: 0,
+          tripsCount: 0,
+        ),
+        DailyEarningsPoint(
+          date: '2026-12-18',
+          dayLabel: 'Fri',
+          shortLabel: 'F',
+          walletNetKobo: 0,
+          cashNetKobo: 0,
+          totalNetKobo: 0,
+          appFeesKobo: 0,
+          tripsCount: 0,
+        ),
+        DailyEarningsPoint(
+          date: '2026-12-19',
+          dayLabel: 'Sat',
+          shortLabel: 'S',
+          walletNetKobo: 0,
+          cashNetKobo: 0,
+          totalNetKobo: 0,
+          appFeesKobo: 0,
+          tripsCount: 0,
+        ),
+        DailyEarningsPoint(
+          date: '2026-12-20',
+          dayLabel: 'Sun',
+          shortLabel: 'S',
+          walletNetKobo: 0,
+          cashNetKobo: 0,
+          totalNetKobo: 0,
+          appFeesKobo: 0,
+          tripsCount: 0,
+        ),
+        DailyEarningsPoint(
+          date: '2026-12-21',
+          dayLabel: 'Mon',
+          shortLabel: 'M',
+          walletNetKobo: 14000,
+          cashNetKobo: 0,
+          totalNetKobo: 14000,
+          appFeesKobo: 1000,
+          tripsCount: 1,
+        ),
+        DailyEarningsPoint(
+          date: '2026-12-22',
+          dayLabel: 'Tue',
+          shortLabel: 'T',
+          walletNetKobo: 0,
+          cashNetKobo: 0,
+          totalNetKobo: 0,
+          appFeesKobo: 0,
+          tripsCount: 0,
+        ),
+        DailyEarningsPoint(
+          date: '2026-12-23',
+          dayLabel: 'Wed',
+          shortLabel: 'W',
+          walletNetKobo: 19000,
+          cashNetKobo: 14000,
+          totalNetKobo: 33000,
+          appFeesKobo: 2000,
+          tripsCount: 2,
+          isToday: true,
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appConfigProvider.overrideWithValue(testConfig),
+          tokenStorageProvider.overrideWithValue(storage),
+          fudSocketClientProvider.overrideWithValue(socket),
+          bikerWalletProvider.overrideWith((_) async => liveSummary),
+        ],
+        child: MaterialApp(
+          theme: FudTheme.light(),
+          home: const BikerEarningsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Today's combined net (Wallet ₦190 + Cash ₦140 = ₦330) and 7-day net (₦470)
+    expect(find.text('Today (Wed)'), findsOneWidget);
+    expect(find.text('₦470'), findsOneWidget);
+    expect(find.text('2 completed rides'), findsOneWidget);
+
+    // Tap Monday bar (index 4) and verify dynamic breakdown updates to ₦140 / 1 ride
+    await tester.tap(find.byKey(const Key('earnings_bar_4')));
+    await tester.pumpAndSettle();
+    expect(find.text('Mon · 2026-12-21'), findsOneWidget);
+    expect(find.text('1 completed ride'), findsOneWidget);
+
+    socket.dispose();
   });
 }
