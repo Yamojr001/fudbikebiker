@@ -13,11 +13,14 @@ class BikerSignInScreen extends ConsumerStatefulWidget {
 class _BikerSignInScreenState extends ConsumerState<BikerSignInScreen> {
   final _emailController = TextEditingController();
   final _otpController = TextEditingController();
+  final _pinController = TextEditingController();
+  bool _prefilledEmail = false;
 
   @override
   void dispose() {
     _emailController.dispose();
     _otpController.dispose();
+    _pinController.dispose();
     super.dispose();
   }
 
@@ -25,7 +28,17 @@ class _BikerSignInScreenState extends ConsumerState<BikerSignInScreen> {
   Widget build(BuildContext context) {
     final auth = ref.watch(bikerAuthProvider);
     final controller = ref.read(bikerAuthProvider.notifier);
+
+    if (!_prefilledEmail &&
+        _emailController.text.isEmpty &&
+        auth.rememberedEmail != null &&
+        auth.rememberedEmail!.isNotEmpty) {
+      _prefilledEmail = true;
+      _emailController.text = auth.rememberedEmail!;
+    }
+
     final awaitingOtp = auth.otpSentToEmail != null;
+    final awaitingPin = auth.pinLoginEmail != null;
 
     return Scaffold(
       backgroundColor: FudColors.background,
@@ -61,7 +74,7 @@ class _BikerSignInScreenState extends ConsumerState<BikerSignInScreen> {
               Text('Biker Sign In', style: FudTypography.headlineMd()),
               const SizedBox(height: 4),
               Text(
-                'Sign in with Google or Email OTP. FUD Security verification and a ₦10 minimum Fee Wallet balance are required to go online.',
+                'Returning bikers sign in with their Login PIN. New accounts verify once with Email OTP or Google.',
                 style: FudTypography.bodySm(),
               ),
               const SizedBox(height: 20),
@@ -98,13 +111,57 @@ class _BikerSignInScreenState extends ConsumerState<BikerSignInScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Email Address', style: FudTypography.labelMd()),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('Email Address', style: FudTypography.labelMd()),
+                          if (awaitingPin || awaitingOtp)
+                            TextButton(
+                              onPressed: () {
+                                _otpController.clear();
+                                _pinController.clear();
+                                controller.resetSignInStep();
+                              },
+                              child: Text(
+                                'Change Email',
+                                style: FudTypography.labelSm(color: FudColors.primary),
+                              ),
+                            ),
+                        ],
+                      ),
                       const SizedBox(height: 6),
                       TextField(
                         controller: _emailController,
+                        enabled: !awaitingPin && !awaitingOtp,
                         keyboardType: TextInputType.emailAddress,
                         decoration: const InputDecoration(hintText: 'biker@example.com'),
                       ),
+
+                      if (awaitingPin) ...[
+                        const SizedBox(height: 14),
+                        Text(
+                          'Enter Login PIN for ${auth.pinLoginEmail}',
+                          style: FudTypography.labelMd(color: FudColors.primary),
+                        ),
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: _pinController,
+                          keyboardType: TextInputType.number,
+                          obscureText: true,
+                          maxLength: 6,
+                          decoration: const InputDecoration(
+                            hintText: '4–6 digit Login PIN',
+                            counterText: '',
+                          ),
+                          onSubmitted: (_) {
+                            controller.loginWithPin(
+                              auth.pinLoginEmail!,
+                              _pinController.text.trim(),
+                            );
+                          },
+                        ),
+                      ],
+
                       if (awaitingOtp) ...[
                         const SizedBox(height: 12),
                         Text(
@@ -122,20 +179,42 @@ class _BikerSignInScreenState extends ConsumerState<BikerSignInScreen> {
                           ),
                         ),
                       ],
+
                       const SizedBox(height: 16),
                       FudPrimaryButton(
-                        label: awaitingOtp ? 'Verify Code & Sign In' : 'Send Email OTP',
+                        label: awaitingPin
+                            ? 'Sign In with PIN'
+                            : awaitingOtp
+                                ? 'Verify Code & Sign In'
+                                : 'Continue with Email / PIN',
                         isLoading: auth.isSubmitting,
                         onPressed: () {
                           final email = _emailController.text.trim();
                           if (email.isEmpty) return;
-                          if (awaitingOtp) {
+                          if (awaitingPin) {
+                            controller.loginWithPin(auth.pinLoginEmail!, _pinController.text.trim());
+                          } else if (awaitingOtp) {
                             controller.verifyEmailOtp(email, _otpController.text.trim());
                           } else {
-                            controller.requestEmailOtp(email);
+                            controller.continueWithEmail(email);
                           }
                         },
                       ),
+
+                      if (awaitingPin) ...[
+                        const SizedBox(height: 8),
+                        Center(
+                          child: TextButton(
+                            onPressed: auth.isSubmitting
+                                ? null
+                                : () => controller.requestEmailOtp(auth.pinLoginEmail!),
+                            child: Text(
+                              'Forgot PIN? Send Email OTP instead',
+                              style: FudTypography.labelSm(color: FudColors.onSurfaceVariant),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

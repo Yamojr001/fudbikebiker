@@ -105,7 +105,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Continue with Google'), findsOneWidget);
-    expect(find.text('Send Email OTP'), findsOneWidget);
+    expect(find.text('Continue with Email / PIN'), findsOneWidget);
   });
 
   testWidgets('BikerDispatchScreen blocks ONLINE when Fee Wallet < ₦10 and displays -₦10 net offer card',

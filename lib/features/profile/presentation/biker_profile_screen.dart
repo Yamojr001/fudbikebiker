@@ -12,6 +12,7 @@ class BikerProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profileAsync = ref.watch(bikerProfileSnapshotProvider);
+    final auth = ref.watch(bikerAuthProvider);
 
     return Scaffold(
       backgroundColor: FudColors.background,
@@ -77,6 +78,13 @@ class BikerProfileScreen extends ConsumerWidget {
                   ],
                 ),
               ),
+            ),
+            const SizedBox(height: 14),
+
+            // Login PIN & Biometrics (Fingerprint / Face ID) Card
+            FudSecurityLoginCard(
+              hasPin: auth.user?.hasPin ?? false,
+              onPinSaved: () => ref.read(bikerAuthProvider.notifier).markPinConfigured(),
             ),
             const SizedBox(height: 14),
 

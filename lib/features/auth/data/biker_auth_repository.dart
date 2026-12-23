@@ -41,14 +41,29 @@ class BikerAuthRepository {
   final FudApiClient apiClient;
   final GoogleSignIn _googleSignIn;
 
-  Future<FudUser?> restoreSession() async {
-    final tokens = await apiClient.tokenStorage.readTokens();
-    if (tokens == null) return null;
-    try {
-      return await apiClient.getMe();
-    } catch (_) {
-      return null;
-    }
+  Future<FudUser?> restoreSession() {
+    return apiClient.restorePersistentSession();
+  }
+
+  Future<String?> readLastEmail() => apiClient.tokenStorage.readLastEmail();
+
+  Future<bool> shouldRequireAppUnlock(FudUser user) async {
+    final appLock = await apiClient.tokenStorage.isAppLockEnabled();
+    final bioEnabled = await apiClient.tokenStorage.isBiometricEnabled();
+    if (!appLock && !bioEnabled) return false;
+    return bioEnabled || user.hasPin;
+  }
+
+  Future<AccountCheckResult> checkAccount(String email) {
+    return apiClient.checkAccount(email);
+  }
+
+  Future<AuthSession> loginWithPin({
+    required String email,
+    required String pin,
+    required String deviceId,
+  }) {
+    return apiClient.loginWithPin(email: email, pin: pin, deviceId: deviceId);
   }
 
   Future<BikerProfileSnapshot> fetchBikerProfile() async {

@@ -43,6 +43,8 @@
 	<string>Capture photos of your NIN slip, motorcycle papers, and FUD Security clearance badge.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Upload photos of your NIN slip, motorcycle papers, and FUD Security clearance documents.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Use Face ID or Touch ID to unlock your FUD Bike Biker account and Fee Wallet quickly.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

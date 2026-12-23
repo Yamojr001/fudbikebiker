@@ -67,6 +67,12 @@ class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
           body: FudStateView.loading(message: 'Checking biker security clearance...'),
         ),
       BikerAuthStage.unauthenticated => const BikerSignInScreen(),
+      BikerAuthStage.locked => FudQuickUnlockScreen(
+          user: auth.user!,
+          appRoleLabel: 'Biker',
+          onUnlocked: () => ref.read(bikerAuthProvider.notifier).completeQuickUnlock(),
+          onSwitchAccount: () => ref.read(bikerAuthProvider.notifier).logout(),
+        ),
       BikerAuthStage.needsOnboarding => const BikerOnboardingScreen(),
       BikerAuthStage.pendingSecurityReview => const BikerStatusGateScreen(isSuspended: false),
       BikerAuthStage.suspended => BikerStatusGateScreen(
@@ -94,6 +100,10 @@ class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
                     },
                   ),
                   const BikerEarningsScreen(),
+                  const FudTransactionsScreen(
+                    title: 'Transactions',
+                    isBiker: true,
+                  ),
                   const BikerHistoryScreen(),
                   const BikerProfileScreen(),
                 ],
@@ -104,7 +114,7 @@ class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
                 indicatorColor: FudColors.primaryContainer,
                 onDestinationSelected: (idx) {
                   setState(() => _tabIndex = idx);
-                  if (idx == 0 || idx == 1) {
+                  if (idx == 0 || idx == 1 || idx == 2) {
                     ref.read(fudSocketClientProvider).requestWalletCheck();
                     ref.read(bikerDispatchProvider.notifier).refreshWalletSilently();
                     ref.invalidate(bikerWalletProvider);
@@ -120,6 +130,11 @@ class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
                     icon: Icon(Icons.payments_outlined),
                     selectedIcon: Icon(Icons.payments, color: FudColors.primary),
                     label: 'Earnings',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.receipt_long_outlined),
+                    selectedIcon: Icon(Icons.receipt_long, color: FudColors.primary),
+                    label: 'Txns',
                   ),
                   NavigationDestination(
                     icon: Icon(Icons.history_outlined),

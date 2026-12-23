@@ -8,6 +8,7 @@ import '../data/biker_auth_repository.dart';
 enum BikerAuthStage {
   loading,
   unauthenticated,
+  locked,
   needsOnboarding,
   pendingSecurityReview,
   suspended,
@@ -19,7 +20,9 @@ class BikerAuthState {
     required this.stage,
     this.user,
     this.isSubmitting = false,
+    this.rememberedEmail,
     this.otpSentToEmail,
+    this.pinLoginEmail,
     this.errorMessage,
     this.suspensionReason,
   });
@@ -27,7 +30,9 @@ class BikerAuthState {
   final BikerAuthStage stage;
   final FudUser? user;
   final bool isSubmitting;
+  final String? rememberedEmail;
   final String? otpSentToEmail;
+  final String? pinLoginEmail;
   final String? errorMessage;
   final String? suspensionReason;
 
@@ -35,16 +40,22 @@ class BikerAuthState {
     BikerAuthStage? stage,
     FudUser? user,
     bool? isSubmitting,
+    String? rememberedEmail,
     String? otpSentToEmail,
+    String? pinLoginEmail,
     String? errorMessage,
     String? suspensionReason,
+    bool clearOtp = false,
+    bool clearPinEmail = false,
     bool clearError = false,
   }) {
     return BikerAuthState(
       stage: stage ?? this.stage,
       user: user ?? this.user,
       isSubmitting: isSubmitting ?? this.isSubmitting,
-      otpSentToEmail: otpSentToEmail ?? this.otpSentToEmail,
+      rememberedEmail: rememberedEmail ?? this.rememberedEmail,
+      otpSentToEmail: clearOtp ? null : (otpSentToEmail ?? this.otpSentToEmail),
+      pinLoginEmail: clearPinEmail ? null : (pinLoginEmail ?? this.pinLoginEmail),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       suspensionReason: suspensionReason ?? this.suspensionReason,
     );
@@ -73,7 +84,42 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
   static const _deviceId = 'fud-biker-mobile-device';
 
   Future<void> bootstrap() async {
+    final lastEmail = await repository.readLastEmail();
     final user = await repository.restoreSession();
+    if (user == null) {
+      state = BikerAuthState(
+        stage: BikerAuthStage.unauthenticated,
+        rememberedEmail: lastEmail,
+      );
+      return;
+    }
+
+    if (user.status == UserStatus.suspended) {
+      socketClient.disconnect();
+      state = BikerAuthState(
+        stage: BikerAuthStage.suspended,
+        user: user,
+        suspensionReason: 'Suspended by FUD Security Division',
+      );
+      return;
+    }
+
+    // If user enabled Fingerprint/Face ID or PIN lock, show quick unlock while keeping them logged in
+    final requireUnlock = await repository.shouldRequireAppUnlock(user);
+    if (requireUnlock) {
+      state = BikerAuthState(
+        stage: BikerAuthStage.locked,
+        user: user,
+        rememberedEmail: user.email,
+      );
+      return;
+    }
+
+    _routeUser(user);
+  }
+
+  void completeQuickUnlock() {
+    final user = state.user;
     if (user == null) {
       state = const BikerAuthState(stage: BikerAuthStage.unauthenticated);
       return;
@@ -81,13 +127,73 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
     _routeUser(user);
   }
 
-  Future<void> requestEmailOtp(String email) async {
-    state = state.copyWith(isSubmitting: true, clearError: true);
+  /// Smart email entry: existing accounts with a Login PIN go straight to PIN login;
+  /// new accounts or accounts without a PIN receive an Email OTP automatically.
+  Future<void> continueWithEmail(String email) async {
+    final normalized = email.trim().toLowerCase();
+    if (normalized.isEmpty) return;
+
+    state = state.copyWith(
+      isSubmitting: true,
+      clearError: true,
+      clearOtp: true,
+      clearPinEmail: true,
+    );
     try {
-      await repository.requestEmailOtp(email: email.trim(), deviceId: _deviceId);
+      final check = await repository.checkAccount(normalized);
+      if (check.exists && check.hasPin) {
+        state = state.copyWith(
+          isSubmitting: false,
+          pinLoginEmail: normalized,
+          rememberedEmail: normalized,
+        );
+        return;
+      }
+
+      await repository.requestEmailOtp(email: normalized, deviceId: _deviceId);
       state = state.copyWith(
         isSubmitting: false,
-        otpSentToEmail: email.trim().toLowerCase(),
+        otpSentToEmail: normalized,
+        rememberedEmail: normalized,
+      );
+    } catch (e) {
+      state = state.copyWith(
+        isSubmitting: false,
+        errorMessage: _formatError(e, fallback: 'Could not check account. Check email or connection.'),
+      );
+    }
+  }
+
+  Future<void> loginWithPin(String email, String pin) async {
+    state = state.copyWith(isSubmitting: true, clearError: true);
+    try {
+      final session = await repository.loginWithPin(
+        email: email.trim(),
+        pin: pin.trim(),
+        deviceId: _deviceId,
+      );
+      _routeUser(session.user);
+    } catch (e) {
+      state = state.copyWith(
+        isSubmitting: false,
+        errorMessage: _formatError(e, fallback: 'Incorrect Login PIN.'),
+      );
+    }
+  }
+
+  Future<void> requestEmailOtp(String email) async {
+    final normalized = email.trim().toLowerCase();
+    state = state.copyWith(
+      isSubmitting: true,
+      clearError: true,
+      clearPinEmail: true,
+    );
+    try {
+      await repository.requestEmailOtp(email: normalized, deviceId: _deviceId);
+      state = state.copyWith(
+        isSubmitting: false,
+        otpSentToEmail: normalized,
+        rememberedEmail: normalized,
       );
     } catch (e) {
       state = state.copyWith(
@@ -106,8 +212,22 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
         deviceId: _deviceId,
       );
       _routeUser(session.user);
-    } catch (_) {
-      state = state.copyWith(isSubmitting: false, errorMessage: 'Invalid or expired OTP code.');
+    } catch (e) {
+      state = state.copyWith(
+        isSubmitting: false,
+        errorMessage: _formatError(e, fallback: 'Invalid or expired OTP code.'),
+      );
+    }
+  }
+
+  void resetSignInStep() {
+    state = state.copyWith(clearOtp: true, clearPinEmail: true, clearError: true);
+  }
+
+  void markPinConfigured() {
+    final current = state.user;
+    if (current != null) {
+      state = state.copyWith(user: current.copyWith(hasPin: true));
     }
   }
 
@@ -116,8 +236,11 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
     try {
       final session = await repository.signInWithGoogle(deviceId: _deviceId);
       _routeUser(session.user);
-    } catch (_) {
-      state = state.copyWith(isSubmitting: false, errorMessage: 'Google sign-in failed.');
+    } catch (e) {
+      state = state.copyWith(
+        isSubmitting: false,
+        errorMessage: _formatError(e, fallback: 'Google sign-in failed.'),
+      );
     }
   }
 
@@ -164,9 +287,13 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
   }
 
   Future<void> logout() async {
+    final email = state.user?.email ?? state.rememberedEmail;
     socketClient.disconnect();
     await repository.logout();
-    state = const BikerAuthState(stage: BikerAuthStage.unauthenticated);
+    state = BikerAuthState(
+      stage: BikerAuthStage.unauthenticated,
+      rememberedEmail: email,
+    );
   }
 
   void _routeUser(FudUser user) {
@@ -191,7 +318,11 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
     }
 
     socketClient.connect();
-    state = BikerAuthState(stage: BikerAuthStage.verifiedActive, user: user);
+    state = BikerAuthState(
+      stage: BikerAuthStage.verifiedActive,
+      user: user,
+      rememberedEmail: user.email,
+    );
   }
 
   String _formatError(Object error, {required String fallback}) {

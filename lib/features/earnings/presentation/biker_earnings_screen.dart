@@ -364,7 +364,28 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
                 ),
                 const SizedBox(height: 16),
 
-                Text('Recent Ledger Entries', style: FudTypography.titleMd()),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Recent Ledger Entries', style: FudTypography.titleMd()),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const FudTransactionsScreen(
+                              title: 'Biker Transactions',
+                              isBiker: true,
+                            ),
+                          ),
+                        );
+                      },
+                      child: Text(
+                        'View All',
+                        style: FudTypography.labelSm(color: FudColors.primary),
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 8),
                 if (wallet.transactions.isEmpty)
                   const Card(
