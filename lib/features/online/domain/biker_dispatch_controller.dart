@@ -15,6 +15,7 @@ class BikerDispatchState {
     this.isTogglingOnline = false,
     this.isRespondingOffer = false,
     this.wallet,
+    this.zones = const [],
     this.demandZones = const [],
     this.bikerPosition = FudCampusMap.fudCampusCenter,
     this.recordedTrail = const [],
@@ -28,6 +29,7 @@ class BikerDispatchState {
   final bool isTogglingOnline;
   final bool isRespondingOffer;
   final WalletSummary? wallet;
+  final List<CampusZone> zones;
   final List<DemandZone> demandZones;
   final LatLng bikerPosition;
   final List<LatLng> recordedTrail;
@@ -41,6 +43,7 @@ class BikerDispatchState {
     bool? isTogglingOnline,
     bool? isRespondingOffer,
     WalletSummary? wallet,
+    List<CampusZone>? zones,
     List<DemandZone>? demandZones,
     LatLng? bikerPosition,
     List<LatLng>? recordedTrail,
@@ -56,6 +59,7 @@ class BikerDispatchState {
       isTogglingOnline: isTogglingOnline ?? this.isTogglingOnline,
       isRespondingOffer: isRespondingOffer ?? this.isRespondingOffer,
       wallet: wallet ?? this.wallet,
+      zones: zones ?? this.zones,
       demandZones: demandZones ?? this.demandZones,
       bikerPosition: bikerPosition ?? this.bikerPosition,
       recordedTrail: recordedTrail ?? this.recordedTrail,
@@ -173,7 +177,8 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
   Future<void> loadDashboard() async {
     state = state.copyWith(isLoading: true, clearError: true);
     WalletSummary? wallet;
-    List<DemandZone>? zones;
+    List<DemandZone>? demandZones;
+    List<CampusZone>? zones;
 
     await Future.wait([
       () async {
@@ -183,12 +188,17 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
       }(),
       () async {
         try {
-          zones = await repository.fetchDemandHeatmap();
+          demandZones = await repository.fetchDemandHeatmap();
+        } catch (_) {}
+      }(),
+      () async {
+        try {
+          zones = await repository.fetchCampusZones();
         } catch (_) {}
       }(),
     ]);
 
-    if (wallet == null && zones == null) {
+    if (wallet == null && demandZones == null) {
       state = state.copyWith(
         isLoading: false,
         errorMessage: 'Could not sync dispatch dashboard. Pull or tap Retry.',
@@ -199,7 +209,8 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     state = state.copyWith(
       isLoading: false,
       wallet: wallet ?? state.wallet,
-      demandZones: zones ?? state.demandZones,
+      zones: zones ?? state.zones,
+      demandZones: demandZones ?? state.demandZones,
       clearError: wallet?.canGoOnlineByWallet ?? false,
     );
   }

@@ -27,6 +27,8 @@ class BikerDispatchRepository {
     await apiClient.rawDio.post<void>('/biker/offline');
   }
 
+  Future<List<CampusZone>> fetchCampusZones() => apiClient.listCampusZones();
+
   Future<List<DemandZone>> fetchDemandHeatmap() async {
     final res = await apiClient.rawDio.get<List<dynamic>>('/biker/demand-heatmap');
     return (res.data ?? const [])

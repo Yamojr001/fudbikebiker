@@ -319,6 +319,7 @@ class _BikerDispatchScreenState extends ConsumerState<BikerDispatchScreen>
               FudCampusMap(
                 useNetworkTiles: widget.useNetworkMapTiles,
                 initialCenter: dispatch.bikerPosition,
+                zones: dispatch.zones,
                 demandZones: dispatch.demandZones,
                 pickupPoint: dispatch.bikerPosition,
                 motionTrail: dispatch.recordedTrail,
@@ -374,8 +375,8 @@ class _BikerDispatchScreenState extends ConsumerState<BikerDispatchScreen>
                 Expanded(
                   child: Text(
                     dispatch.isOnline
-                        ? 'Online & broadcasting GPS — waiting for nearby student requests.'
-                        : 'Go ONLINE to appear on the campus map and receive student trips.',
+                        ? 'Online & broadcasting GPS — waiting for campus & off-campus student requests.'
+                        : 'Go ONLINE to appear on the map and receive campus & off-campus student trips.',
                     style: FudTypography.bodySm(),
                   ),
                 ),
