@@ -111,6 +111,12 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
           bikerPosition: live,
           clearLocationStatus: true,
         );
+        _emitPresencePing(
+          live,
+          accuracyMeters: pos.accuracy > 0 ? pos.accuracy : state.userAccuracyMeters,
+          speedMps: pos.speed,
+          headingDeg: pos.heading,
+        );
       },
       onSampleRecorded: (sample) {
         final nextPos = LatLng(sample.latitude, sample.longitude);
@@ -125,10 +131,28 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     );
     _offerSub = socketClient.tripOfferStream.listen(receiveOffer);
     _walletSub = socketClient.walletUpdatedStream.listen(_handleWalletSocketUpdate);
+    _socketStatusSub = socketClient.statusStream.listen((status) {
+      if (status == SocketConnectionStatus.connected && state.userLocation != null) {
+        _emitPresencePing(
+          state.userLocation!,
+          accuracyMeters: state.userAccuracyMeters,
+          force: true,
+        );
+      }
+    });
     if (enableLocationStream) {
       _walletCheckTimer = Timer.periodic(const Duration(seconds: 15), (_) {
         if (!socketClient.requestWalletCheck()) {
           refreshWalletSilently();
+        }
+      });
+      _presenceHeartbeatTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+        if (mounted && state.userLocation != null) {
+          _emitPresencePing(
+            state.userLocation!,
+            accuracyMeters: state.userAccuracyMeters,
+            force: true,
+          );
         }
       });
     }
@@ -143,9 +167,47 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
   late final BikerMotionTracker _tracker;
   StreamSubscription<IncomingTripOffer>? _offerSub;
   StreamSubscription<Map<String, dynamic>>? _walletSub;
+  StreamSubscription<SocketConnectionStatus>? _socketStatusSub;
   StreamSubscription<Position>? _previewGpsSub;
   Timer? _offerCountdownTimer;
   Timer? _walletCheckTimer;
+  Timer? _presenceHeartbeatTimer;
+  DateTime? _lastPresencePingAt;
+
+  void _emitPresencePing(
+    LatLng point, {
+    double? accuracyMeters,
+    double speedMps = 0,
+    double headingDeg = 0,
+    bool force = false,
+  }) {
+    if (!enableLocationStream) return;
+    final now = DateTime.now();
+    if (!force &&
+        _lastPresencePingAt != null &&
+        now.difference(_lastPresencePingAt!) < const Duration(seconds: 8)) {
+      return;
+    }
+
+    final safeAccuracy = (accuracyMeters ?? 25.0).clamp(1.0, 5000.0).toDouble();
+    final safeSpeed = speedMps.isFinite ? speedMps.clamp(0.0, 60.0).toDouble() : 0.0;
+    final safeHeading = headingDeg.isFinite ? headingDeg.clamp(0.0, 360.0).toDouble() : 0.0;
+
+    final sample = MotionSample(
+      latitude: point.latitude,
+      longitude: point.longitude,
+      accuracyMeters: safeAccuracy,
+      speedMps: safeSpeed,
+      headingDeg: safeHeading,
+      motionState: safeSpeed >= 0.7 ? MotionState.moving : MotionState.stationary,
+      recordedAt: now.toUtc(),
+    );
+
+    _lastPresencePingAt = now;
+    if (!socketClient.emitLocationUpdate(sample)) {
+      unawaited(repository.uploadMotionBatch([sample]).catchError((_) {}));
+    }
+  }
 
   Future<({LatLng point, double? accuracy})?> _acquireLiveDeviceGps({
     bool openSettingsIfBlocked = false,
@@ -206,6 +268,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
             userAccuracyMeters: bestFix.accuracy,
             bikerPosition: bestFix.point,
           );
+          _emitPresencePing(bestFix.point, accuracyMeters: bestFix.accuracy, force: true);
         }
       }
     } catch (_) {}
@@ -228,6 +291,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
           userAccuracyMeters: bestFix.accuracy,
           bikerPosition: bestFix.point,
         );
+        _emitPresencePing(bestFix.point, accuracyMeters: bestFix.accuracy);
       }
     } catch (_) {
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
@@ -296,6 +360,12 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
           userAccuracyMeters: pos.accuracy > 0 ? pos.accuracy : state.userAccuracyMeters,
           bikerPosition: live,
           clearLocationStatus: true,
+        );
+        _emitPresencePing(
+          live,
+          accuracyMeters: pos.accuracy > 0 ? pos.accuracy : state.userAccuracyMeters,
+          speedMps: pos.speed,
+          headingDeg: pos.heading,
         );
       },
       onError: (_) {},
@@ -529,8 +599,10 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
   void dispose() {
     _offerCountdownTimer?.cancel();
     _walletCheckTimer?.cancel();
+    _presenceHeartbeatTimer?.cancel();
     _offerSub?.cancel();
     _walletSub?.cancel();
+    _socketStatusSub?.cancel();
     _previewGpsSub?.cancel();
     _tracker.stop();
     super.dispose();

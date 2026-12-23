@@ -16,6 +16,12 @@ class _BikerSignInScreenState extends ConsumerState<BikerSignInScreen> {
   final _pinController = TextEditingController();
   bool _prefilledEmail = false;
 
+  String _formatCountdown(int totalSeconds) {
+    final mins = totalSeconds ~/ 60;
+    final secs = totalSeconds % 60;
+    return '$mins:${secs.toString().padLeft(2, '0')}';
+  }
+
   @override
   void dispose() {
     _emailController.dispose();
@@ -90,6 +96,22 @@ class _BikerSignInScreenState extends ConsumerState<BikerSignInScreen> {
                   child: Text(
                     auth.errorMessage!,
                     style: FudTypography.bodySm(color: FudColors.onDangerContainer),
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
+
+              if (auth.statusMessage != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: FudColors.primaryContainer,
+                    borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                    border: Border.all(color: FudColors.primary),
+                  ),
+                  child: Text(
+                    auth.statusMessage!,
+                    style: FudTypography.bodySm(color: FudColors.onPrimaryContainer),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -200,6 +222,30 @@ class _BikerSignInScreenState extends ConsumerState<BikerSignInScreen> {
                           }
                         },
                       ),
+
+                      if (awaitingOtp) ...[
+                        const SizedBox(height: 8),
+                        Center(
+                          child: TextButton(
+                            onPressed: (auth.isSubmitting || auth.otpResendSecondsRemaining > 0)
+                                ? null
+                                : () {
+                                    _otpController.clear();
+                                    controller.resendEmailOtp();
+                                  },
+                            child: Text(
+                              auth.otpResendSecondsRemaining > 0
+                                  ? 'Resend OTP in ${_formatCountdown(auth.otpResendSecondsRemaining)}'
+                                  : 'Resend OTP',
+                              style: FudTypography.labelSm(
+                                color: auth.otpResendSecondsRemaining > 0
+                                    ? FudColors.onSurfaceVariant
+                                    : FudColors.primary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
 
                       if (awaitingPin) ...[
                         const SizedBox(height: 8),

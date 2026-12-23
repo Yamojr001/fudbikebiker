@@ -22,7 +22,9 @@ class BikerAuthState {
     this.isSubmitting = false,
     this.rememberedEmail,
     this.otpSentToEmail,
+    this.otpResendSecondsRemaining = 0,
     this.pinLoginEmail,
+    this.statusMessage,
     this.errorMessage,
     this.suspensionReason,
   });
@@ -32,7 +34,9 @@ class BikerAuthState {
   final bool isSubmitting;
   final String? rememberedEmail;
   final String? otpSentToEmail;
+  final int otpResendSecondsRemaining;
   final String? pinLoginEmail;
+  final String? statusMessage;
   final String? errorMessage;
   final String? suspensionReason;
 
@@ -42,11 +46,14 @@ class BikerAuthState {
     bool? isSubmitting,
     String? rememberedEmail,
     String? otpSentToEmail,
+    int? otpResendSecondsRemaining,
     String? pinLoginEmail,
+    String? statusMessage,
     String? errorMessage,
     String? suspensionReason,
     bool clearOtp = false,
     bool clearPinEmail = false,
+    bool clearStatus = false,
     bool clearError = false,
   }) {
     return BikerAuthState(
@@ -55,7 +62,10 @@ class BikerAuthState {
       isSubmitting: isSubmitting ?? this.isSubmitting,
       rememberedEmail: rememberedEmail ?? this.rememberedEmail,
       otpSentToEmail: clearOtp ? null : (otpSentToEmail ?? this.otpSentToEmail),
+      otpResendSecondsRemaining:
+          clearOtp ? 0 : (otpResendSecondsRemaining ?? this.otpResendSecondsRemaining),
       pinLoginEmail: clearPinEmail ? null : (pinLoginEmail ?? this.pinLoginEmail),
+      statusMessage: clearStatus ? null : (statusMessage ?? this.statusMessage),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       suspensionReason: suspensionReason ?? this.suspensionReason,
     );
@@ -80,8 +90,33 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
   final BikerAuthRepository repository;
   final FudSocketClient socketClient;
   StreamSubscription<String>? _suspendedSub;
+  Timer? _otpResendTimer;
 
   static const _deviceId = 'fud-biker-mobile-device';
+
+  void _startOtpResendCooldown(int seconds) {
+    _otpResendTimer?.cancel();
+    final safeSeconds = seconds > 0 ? seconds : 60;
+    state = state.copyWith(otpResendSecondsRemaining: safeSeconds);
+    _otpResendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final next = state.otpResendSecondsRemaining - 1;
+      if (next <= 0) {
+        timer.cancel();
+        state = state.copyWith(otpResendSecondsRemaining: 0);
+      } else {
+        state = state.copyWith(otpResendSecondsRemaining: next);
+      }
+    });
+  }
+
+  void _stopOtpResendCooldown() {
+    _otpResendTimer?.cancel();
+    _otpResendTimer = null;
+  }
 
   Future<void> bootstrap() async {
     final lastEmail = await repository.readLastEmail();
@@ -136,6 +171,7 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
     state = state.copyWith(
       isSubmitting: true,
       clearError: true,
+      clearStatus: true,
       clearOtp: true,
       clearPinEmail: true,
     );
@@ -150,12 +186,13 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
         return;
       }
 
-      await repository.requestEmailOtp(email: normalized, deviceId: _deviceId);
+      final cooldown = await repository.requestEmailOtp(email: normalized, deviceId: _deviceId);
       state = state.copyWith(
         isSubmitting: false,
         otpSentToEmail: normalized,
         rememberedEmail: normalized,
       );
+      _startOtpResendCooldown(cooldown);
     } catch (e) {
       state = state.copyWith(
         isSubmitting: false,
@@ -186,19 +223,40 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
     state = state.copyWith(
       isSubmitting: true,
       clearError: true,
+      clearStatus: true,
       clearPinEmail: true,
     );
     try {
-      await repository.requestEmailOtp(email: normalized, deviceId: _deviceId);
+      final cooldown = await repository.requestEmailOtp(email: normalized, deviceId: _deviceId);
       state = state.copyWith(
         isSubmitting: false,
         otpSentToEmail: normalized,
         rememberedEmail: normalized,
       );
+      _startOtpResendCooldown(cooldown);
     } catch (e) {
       state = state.copyWith(
         isSubmitting: false,
         errorMessage: _formatError(e, fallback: 'Could not send OTP. Check email or wait a few minutes.'),
+      );
+    }
+  }
+
+  Future<void> resendEmailOtp() async {
+    final email = state.otpSentToEmail;
+    if (email == null || state.otpResendSecondsRemaining > 0 || state.isSubmitting) return;
+    state = state.copyWith(isSubmitting: true, clearError: true, clearStatus: true);
+    try {
+      final cooldown = await repository.requestEmailOtp(email: email, deviceId: _deviceId);
+      state = state.copyWith(
+        isSubmitting: false,
+        statusMessage: 'A new 6-digit code was sent to $email.',
+      );
+      _startOtpResendCooldown(cooldown);
+    } catch (e) {
+      state = state.copyWith(
+        isSubmitting: false,
+        errorMessage: _formatError(e, fallback: 'Could not resend OTP yet. Please try again shortly.'),
       );
     }
   }
@@ -221,7 +279,13 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
   }
 
   void resetSignInStep() {
-    state = state.copyWith(clearOtp: true, clearPinEmail: true, clearError: true);
+    _stopOtpResendCooldown();
+    state = state.copyWith(
+      clearOtp: true,
+      clearPinEmail: true,
+      clearError: true,
+      clearStatus: true,
+    );
   }
 
   void markPinConfigured() {
@@ -297,6 +361,7 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
   }
 
   void _routeUser(FudUser user) {
+    _stopOtpResendCooldown();
     if (user.status == UserStatus.suspended) {
       socketClient.disconnect();
       state = BikerAuthState(
@@ -342,6 +407,7 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
 
   @override
   void dispose() {
+    _otpResendTimer?.cancel();
     _suspendedSub?.cancel();
     super.dispose();
   }
