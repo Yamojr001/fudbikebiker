@@ -102,7 +102,14 @@ class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
                 selectedIndex: _tabIndex,
                 backgroundColor: FudColors.surface,
                 indicatorColor: FudColors.primaryContainer,
-                onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+                onDestinationSelected: (idx) {
+                  setState(() => _tabIndex = idx);
+                  if (idx == 0 || idx == 1) {
+                    ref.read(fudSocketClientProvider).requestWalletCheck();
+                    ref.read(bikerDispatchProvider.notifier).refreshWalletSilently();
+                    ref.invalidate(bikerWalletProvider);
+                  }
+                },
                 destinations: const [
                   NavigationDestination(
                     icon: Icon(Icons.explore_outlined),

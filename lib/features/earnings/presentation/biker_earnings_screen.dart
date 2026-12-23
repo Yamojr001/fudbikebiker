@@ -20,7 +20,6 @@ class BikerEarningsScreen extends ConsumerStatefulWidget {
 
 class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
     with WidgetsBindingObserver {
-  bool _pendingCheckoutReturn = false;
   StreamSubscription<Map<String, dynamic>>? _walletSocketSub;
 
   @override
@@ -54,10 +53,10 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _pendingCheckoutReturn) {
-      _pendingCheckoutReturn = false;
+    if (state == AppLifecycleState.resumed) {
+      ref.read(fudSocketClientProvider).requestWalletCheck();
       ref.invalidate(bikerWalletProvider);
-      ref.read(bikerDispatchProvider.notifier).loadDashboard();
+      ref.read(bikerDispatchProvider.notifier).refreshWalletSilently();
     }
   }
 
@@ -114,7 +113,6 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
                         await ref.read(fudApiClientProvider).initWalletTopUp(selected);
                     final uri = Uri.parse(init.authorizationUrl);
                     if (await canLaunchUrl(uri)) {
-                      _pendingCheckoutReturn = true;
                       await launchUrl(uri, mode: LaunchMode.externalApplication);
                     }
                     ref.invalidate(bikerWalletProvider);
@@ -166,7 +164,13 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
           final lowBalance = !wallet.canGoOnlineByWallet;
 
           return RefreshIndicator(
-            onRefresh: () async => ref.invalidate(bikerWalletProvider),
+            onRefresh: () async {
+              ref.read(fudSocketClientProvider).requestWalletCheck();
+              await Future.wait([
+                ref.refresh(bikerWalletProvider.future),
+                ref.read(bikerDispatchProvider.notifier).refreshWalletSilently(),
+              ]);
+            },
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [

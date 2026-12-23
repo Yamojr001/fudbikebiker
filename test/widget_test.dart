@@ -163,9 +163,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Attempt to go online with ₦80 wallet -> blocked client-side
+    // Attempt to go online with ₦5 wallet -> refreshes silently then blocks client-side
     await tester.tap(find.text('OFFLINE'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(lowWalletRepo.wentOnline, isFalse);
     expect(find.textContaining('Fee Wallet must be at least ₦10'), findsOneWidget);
 

@@ -29,13 +29,30 @@ class BikerDispatchScreen extends ConsumerStatefulWidget {
   ConsumerState<BikerDispatchScreen> createState() => _BikerDispatchScreenState();
 }
 
-class _BikerDispatchScreenState extends ConsumerState<BikerDispatchScreen> {
+class _BikerDispatchScreenState extends ConsumerState<BikerDispatchScreen>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(bikerDispatchProvider.notifier).loadDashboard();
+      ref.read(fudSocketClientProvider).requestWalletCheck();
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(fudSocketClientProvider).requestWalletCheck();
+      ref.read(bikerDispatchProvider.notifier).refreshWalletSilently();
+    }
   }
 
   Future<void> _handleOnlineToggle() async {
@@ -197,33 +214,40 @@ class _BikerDispatchScreenState extends ConsumerState<BikerDispatchScreen> {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: lowWallet ? FudColors.warningContainer : FudColors.background,
-                          borderRadius: BorderRadius.circular(FudTheme.radiusMd),
-                          border: Border.all(
-                            color: lowWallet ? FudColors.warning : FudColors.outlineVariant,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                        onTap: () {
+                          ref.read(fudSocketClientProvider).requestWalletCheck();
+                          controller.refreshWalletSilently();
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: lowWallet ? FudColors.warningContainer : FudColors.background,
+                            borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                            border: Border.all(
+                              color: lowWallet ? FudColors.warning : FudColors.outlineVariant,
+                            ),
                           ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              lowWallet ? 'Fee Wallet (< ₦10)' : 'Fee Wallet',
-                              style: FudTypography.labelSm(
-                                color: lowWallet
-                                    ? FudColors.onWarningContainer
-                                    : FudColors.onSurfaceVariant,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                lowWallet ? 'Fee Wallet (< ₦10)' : 'Fee Wallet',
+                                style: FudTypography.labelSm(
+                                  color: lowWallet
+                                      ? FudColors.onWarningContainer
+                                      : FudColors.onSurfaceVariant,
+                                ),
                               ),
-                            ),
-                            NairaText(
-                              kobo: wallet?.balanceKobo ?? 0,
-                              style: FudTypography.metricMd(
-                                color: lowWallet ? FudColors.warning : FudColors.primary,
+                              NairaText(
+                                kobo: wallet?.balanceKobo ?? 0,
+                                style: FudTypography.metricMd(
+                                  color: lowWallet ? FudColors.warning : FudColors.primary,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),

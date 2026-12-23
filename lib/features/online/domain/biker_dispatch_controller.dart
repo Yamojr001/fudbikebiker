@@ -132,21 +132,21 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
   void _handleWalletSocketUpdate(Map<String, dynamic> payload) {
     final balanceKobo = (payload['balanceKobo'] as num?)?.toInt();
     final canGoOnline = payload['canGoOnlineByWallet'] as bool?;
+    final minOnlineKobo = (payload['minOnlineBalanceKobo'] as num?)?.toInt() ?? 1000;
     final current = state.wallet;
 
-    if (current != null && balanceKobo != null) {
+    if (balanceKobo != null) {
       final updated = WalletSummary(
-        accountId: current.accountId,
-        accountType: current.accountType,
+        accountId: current?.accountId ?? 'biker_wallet',
+        accountType: current?.accountType ?? 'BIKER_WALLET',
         balanceKobo: balanceKobo,
-        minOnlineBalanceKobo:
-            (payload['minOnlineBalanceKobo'] as num?)?.toInt() ?? current.minOnlineBalanceKobo,
-        canGoOnlineByWallet: canGoOnline ?? (balanceKobo >= current.minOnlineBalanceKobo),
-        appFeePerRideKobo: current.appFeePerRideKobo,
-        todayWalletEarningsKobo: current.todayWalletEarningsKobo,
-        weekWalletEarningsKobo: current.weekWalletEarningsKobo,
-        todayCashFeeDeductionsCount: current.todayCashFeeDeductionsCount,
-        transactions: current.transactions,
+        minOnlineBalanceKobo: minOnlineKobo,
+        canGoOnlineByWallet: canGoOnline ?? (balanceKobo >= minOnlineKobo),
+        appFeePerRideKobo: current?.appFeePerRideKobo ?? 1000,
+        todayWalletEarningsKobo: current?.todayWalletEarningsKobo ?? 0,
+        weekWalletEarningsKobo: current?.weekWalletEarningsKobo ?? 0,
+        todayCashFeeDeductionsCount: current?.todayCashFeeDeductionsCount ?? 0,
+        transactions: current?.transactions ?? const [],
       );
       state = state.copyWith(
         wallet: updated,
@@ -172,22 +172,36 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
 
   Future<void> loadDashboard() async {
     state = state.copyWith(isLoading: true, clearError: true);
-    try {
-      final results = await Future.wait([
-        repository.fetchWalletSummary(),
-        repository.fetchDemandHeatmap(),
-      ]);
-      state = state.copyWith(
-        isLoading: false,
-        wallet: results[0] as WalletSummary,
-        demandZones: results[1] as List<DemandZone>,
-      );
-    } catch (_) {
+    WalletSummary? wallet;
+    List<DemandZone>? zones;
+
+    await Future.wait([
+      () async {
+        try {
+          wallet = await repository.fetchWalletSummary();
+        } catch (_) {}
+      }(),
+      () async {
+        try {
+          zones = await repository.fetchDemandHeatmap();
+        } catch (_) {}
+      }(),
+    ]);
+
+    if (wallet == null && zones == null) {
       state = state.copyWith(
         isLoading: false,
         errorMessage: 'Could not sync dispatch dashboard. Pull or tap Retry.',
       );
+      return;
     }
+
+    state = state.copyWith(
+      isLoading: false,
+      wallet: wallet ?? state.wallet,
+      demandZones: zones ?? state.demandZones,
+      clearError: wallet?.canGoOnlineByWallet ?? false,
+    );
   }
 
   Future<void> toggleOnline() async {
@@ -204,6 +218,11 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
         );
       }
       return;
+    }
+
+    // Refresh wallet before blocking so a freshly deposited Fee Wallet unlocks immediately
+    if (state.wallet == null || !state.wallet!.canGoOnlineByWallet) {
+      await refreshWalletSilently();
     }
 
     // Client-side pre-check matching backend ₦10 (1,000 kobo) minimum Fee Wallet rule
