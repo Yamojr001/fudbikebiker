@@ -605,6 +605,8 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
       alertService?.ringAlert(
         title: 'New FUD Bike Request — ${NairaFormatter.formatKobo(offer.fareKobo)}',
         body: '${offer.pickupLabel} → ${offer.dropoffLabel} (${offer.pickupDistanceMeters}m away)',
+        looping: true,
+        autoStopAfter: Duration(seconds: offer.offerExpiresInSeconds),
       ),
     );
     state = state.copyWith(
@@ -627,6 +629,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     if (offer == null) return null;
 
     _offerCountdownTimer?.cancel();
+    unawaited(alertService?.stopRing());
     state = state.copyWith(isRespondingOffer: true, clearError: true);
     try {
       final trip = await repository.acceptTrip(offer.tripId);
@@ -647,6 +650,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     final offer = state.incomingOffer;
     if (offer == null) return;
     _offerCountdownTimer?.cancel();
+    unawaited(alertService?.stopRing());
     state = state.copyWith(clearOffer: true);
     try {
       await repository.declineTrip(offer.tripId);
@@ -655,6 +659,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
 
   @override
   void dispose() {
+    unawaited(alertService?.stopRing());
     _offerCountdownTimer?.cancel();
     _walletCheckTimer?.cancel();
     _presenceHeartbeatTimer?.cancel();
