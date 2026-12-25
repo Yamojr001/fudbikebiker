@@ -85,11 +85,18 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
         suspensionReason: reason,
       );
     });
+    _realtimeSub = socketClient.realtimeChangedStream.listen((topics) {
+      if (state.stage == BikerAuthStage.pendingSecurityReview &&
+          (topics.contains('bikers') || topics.contains('*'))) {
+        bootstrap();
+      }
+    });
   }
 
   final BikerAuthRepository repository;
   final FudSocketClient socketClient;
   StreamSubscription<String>? _suspendedSub;
+  StreamSubscription<List<String>>? _realtimeSub;
   Timer? _otpResendTimer;
 
   static const _deviceId = 'fud-biker-mobile-device';
@@ -378,6 +385,7 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
       return;
     }
     if (verif != VerificationStatus.verified || user.status != UserStatus.active) {
+      socketClient.connect();
       state = BikerAuthState(stage: BikerAuthStage.pendingSecurityReview, user: user);
       return;
     }
@@ -409,6 +417,7 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
   void dispose() {
     _otpResendTimer?.cancel();
     _suspendedSub?.cancel();
+    _realtimeSub?.cancel();
     super.dispose();
   }
 }
