@@ -9,10 +9,23 @@ import 'biker_motion_tracker.dart';
 
 typedef CurrentPositionFetcher = Future<LatLng> Function();
 
+enum BikerAvailabilityStatus {
+  online('ONLINE', 'Online'),
+  onBreak('ON_BREAK', 'On Break'),
+  onPrayer('ON_PRAYER', 'On Prayer'),
+  closedDay('CLOSED_DAY', 'Closed for the Day'),
+  offline('OFFLINE', 'Offline');
+
+  const BikerAvailabilityStatus(this.apiValue, this.label);
+  final String apiValue;
+  final String label;
+}
+
 class BikerDispatchState {
   const BikerDispatchState({
     this.isLoading = true,
     this.isOnline = false,
+    this.availabilityStatus = BikerAvailabilityStatus.offline,
     this.isTogglingOnline = false,
     this.isRespondingOffer = false,
     this.isLocatingUser = false,
@@ -31,6 +44,7 @@ class BikerDispatchState {
 
   final bool isLoading;
   final bool isOnline;
+  final BikerAvailabilityStatus availabilityStatus;
   final bool isTogglingOnline;
   final bool isRespondingOffer;
   final bool isLocatingUser;
@@ -49,6 +63,7 @@ class BikerDispatchState {
   BikerDispatchState copyWith({
     bool? isLoading,
     bool? isOnline,
+    BikerAvailabilityStatus? availabilityStatus,
     bool? isTogglingOnline,
     bool? isRespondingOffer,
     bool? isLocatingUser,
@@ -70,6 +85,7 @@ class BikerDispatchState {
     return BikerDispatchState(
       isLoading: isLoading ?? this.isLoading,
       isOnline: isOnline ?? this.isOnline,
+      availabilityStatus: availabilityStatus ?? this.availabilityStatus,
       isTogglingOnline: isTogglingOnline ?? this.isTogglingOnline,
       isRespondingOffer: isRespondingOffer ?? this.isRespondingOffer,
       isLocatingUser: isLocatingUser ?? this.isLocatingUser,
@@ -93,6 +109,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
   BikerDispatchController({
     required this.repository,
     required this.socketClient,
+    this.alertService,
     this.positionFetcher,
     this.enableLocationStream = true,
   }) : super(const BikerDispatchState()) {
@@ -165,6 +182,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
 
   final BikerDispatchRepository repository;
   final FudSocketClient socketClient;
+  final FudAlertService? alertService;
   final CurrentPositionFetcher? positionFetcher;
   final bool enableLocationStream;
 
@@ -512,19 +530,28 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     }
   }
 
+  Future<void> setAvailabilityPause(BikerAvailabilityStatus status, {String? note}) async {
+    state = state.copyWith(isTogglingOnline: true, clearError: true);
+    try {
+      await _tracker.stop();
+      await repository.goOffline(reason: status.apiValue, note: note);
+      state = state.copyWith(
+        isOnline: false,
+        availabilityStatus: status,
+        isTogglingOnline: false,
+        clearOffer: true,
+      );
+    } catch (_) {
+      state = state.copyWith(
+        isTogglingOnline: false,
+        errorMessage: 'Failed to update status to ${status.label}.',
+      );
+    }
+  }
+
   Future<void> toggleOnline() async {
     if (state.isOnline) {
-      state = state.copyWith(isTogglingOnline: true, clearError: true);
-      try {
-        await _tracker.stop();
-        await repository.goOffline();
-        state = state.copyWith(isOnline: false, isTogglingOnline: false, clearOffer: true);
-      } catch (_) {
-        state = state.copyWith(
-          isTogglingOnline: false,
-          errorMessage: 'Failed to switch offline.',
-        );
-      }
+      await setAvailabilityPause(BikerAvailabilityStatus.offline);
       return;
     }
 
@@ -557,6 +584,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
       }
       state = state.copyWith(
         isOnline: true,
+        availabilityStatus: BikerAvailabilityStatus.online,
         isTogglingOnline: false,
         userLocation: fix?.point ?? state.userLocation,
         userAccuracyMeters: fix?.accuracy ?? state.userAccuracyMeters,
@@ -573,6 +601,12 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
 
   void receiveOffer(IncomingTripOffer offer) {
     _offerCountdownTimer?.cancel();
+    unawaited(
+      alertService?.ringAlert(
+        title: 'New FUD Bike Request — ${NairaFormatter.formatKobo(offer.fareKobo)}',
+        body: '${offer.pickupLabel} → ${offer.dropoffLabel} (${offer.pickupDistanceMeters}m away)',
+      ),
+    );
     state = state.copyWith(
       incomingOffer: offer,
       offerSecondsLeft: offer.offerExpiresInSeconds,
@@ -640,5 +674,6 @@ final bikerDispatchProvider =
   return BikerDispatchController(
     repository: ref.watch(bikerDispatchRepositoryProvider),
     socketClient: ref.watch(fudSocketClientProvider),
+    alertService: ref.watch(fudAlertServiceProvider),
   );
 });

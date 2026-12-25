@@ -10,6 +10,48 @@ final bikerTripHistoryProvider = FutureProvider<List<TripModel>>((ref) {
 class BikerHistoryScreen extends ConsumerWidget {
   const BikerHistoryScreen({super.key});
 
+  Future<void> _openReportPassenger(
+    BuildContext context,
+    WidgetRef ref,
+    TripModel trip,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: FudColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(FudTheme.radiusMd)),
+      ),
+      builder: (_) => FudReportUserSheet(
+        title: 'Report Passenger',
+        subtitle:
+            'Report an issue from ${trip.pickupLabel} → ${trip.dropoffLabel} directly to FUD Security.',
+        reasons: const [
+          'Refused to pay agreed fare',
+          'Unsafe or disruptive behavior',
+          'Passenger no-show / wrong pickup',
+          'Harassment or verbal abuse',
+          'Other safety concern',
+        ],
+        onSubmit: (description) async {
+          await ref.read(fudApiClientProvider).reportTripIncident(
+                tripId: trip.id,
+                description: description,
+                lat: trip.dropoffLat,
+                lng: trip.dropoffLng,
+              );
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Passenger report sent to FUD Campus Security.'),
+              ),
+            );
+          }
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final historyAsync = ref.watch(bikerTripHistoryProvider);
@@ -119,6 +161,24 @@ class BikerHistoryScreen extends ConsumerWidget {
                                     style: FudTypography.labelSm(color: FudColors.primary),
                                   ),
                           ],
+                        ),
+                        const SizedBox(height: 4),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: () => _openReportPassenger(context, ref, trip),
+                            style: TextButton.styleFrom(
+                              foregroundColor: FudColors.danger,
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            icon: const Icon(Icons.flag_outlined, size: 15),
+                            label: Text(
+                              'Report Passenger',
+                              style: FudTypography.labelSm(color: FudColors.danger),
+                            ),
+                          ),
                         ),
                       ],
                     ),

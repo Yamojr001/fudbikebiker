@@ -23,8 +23,14 @@ class BikerDispatchRepository {
     );
   }
 
-  Future<void> goOffline() async {
-    await apiClient.rawDio.post<void>('/biker/offline');
+  Future<void> goOffline({String reason = 'OFFLINE', String? note}) async {
+    await apiClient.rawDio.post<void>(
+      '/biker/offline',
+      data: {
+        'reason': reason,
+        'note': ?note,
+      },
+    );
   }
 
   Future<List<CampusZone>> fetchCampusZones() => apiClient.listCampusZones();

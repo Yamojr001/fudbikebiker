@@ -56,11 +56,85 @@ class _BikerDispatchScreenState extends ConsumerState<BikerDispatchScreen>
     }
   }
 
+  Future<void> _showPauseOptionsSheet() async {
+    final controller = ref.read(bikerDispatchProvider.notifier);
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: FudColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(FudTheme.radiusMd)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Pause or Close Shift', style: FudTypography.headlineSm()),
+              const SizedBox(height: 4),
+              Text(
+                'You will stop receiving ride requests until you tap Go Online again.',
+                style: FudTypography.bodySm(),
+              ),
+              const SizedBox(height: 12),
+              _PauseOptionTile(
+                icon: Icons.coffee_outlined,
+                title: 'Take a Break',
+                subtitle: 'Pause incoming requests while you rest',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  controller.setAvailabilityPause(BikerAvailabilityStatus.onBreak);
+                },
+              ),
+              _PauseOptionTile(
+                icon: Icons.mosque_outlined,
+                title: 'On Prayer',
+                subtitle: 'Pause requests during Salah / Jumu\'ah',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  controller.setAvailabilityPause(BikerAvailabilityStatus.onPrayer);
+                },
+              ),
+              _PauseOptionTile(
+                icon: Icons.nightlight_round,
+                title: 'Close for the Day',
+                subtitle: 'End today\'s shift and go offline',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  controller.setAvailabilityPause(BikerAvailabilityStatus.closedDay);
+                },
+              ),
+              _PauseOptionTile(
+                icon: Icons.power_settings_new,
+                title: 'Go Offline',
+                subtitle: 'Disconnect from campus dispatch',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  controller.setAvailabilityPause(BikerAvailabilityStatus.offline);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _handleOnlineToggle() async {
     final dispatch = ref.read(bikerDispatchProvider);
     final controller = ref.read(bikerDispatchProvider.notifier);
 
-    if (dispatch.isOnline || widget.skipPermissionPromptForTest) {
+    if (dispatch.isOnline) {
+      if (widget.skipPermissionPromptForTest) {
+        await controller.toggleOnline();
+      } else {
+        await _showPauseOptionsSheet();
+      }
+      return;
+    }
+
+    if (widget.skipPermissionPromptForTest) {
       await controller.toggleOnline();
       return;
     }
@@ -154,12 +228,15 @@ class _BikerDispatchScreenState extends ConsumerState<BikerDispatchScreen>
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // ONLINE / OFFLINE Switch Button
+                    // ONLINE / PAUSE / OFFLINE Switch Button
                     FilledButton(
                       onPressed: dispatch.isTogglingOnline ? null : _handleOnlineToggle,
                       style: FilledButton.styleFrom(
-                        backgroundColor:
-                            dispatch.isOnline ? FudColors.primary : FudColors.outline,
+                        backgroundColor: dispatch.isOnline
+                            ? FudColors.primary
+                            : (dispatch.availabilityStatus == BikerAvailabilityStatus.offline
+                                ? FudColors.outline
+                                : FudColors.warning),
                         foregroundColor: FudColors.onPrimary,
                         minimumSize: const Size(104, 38),
                         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -180,7 +257,14 @@ class _BikerDispatchScreenState extends ConsumerState<BikerDispatchScreen>
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            dispatch.isOnline ? 'ONLINE' : 'OFFLINE',
+                            dispatch.isOnline
+                                ? 'ONLINE'
+                                : switch (dispatch.availabilityStatus) {
+                                    BikerAvailabilityStatus.onBreak => 'ON BREAK',
+                                    BikerAvailabilityStatus.onPrayer => 'ON PRAYER',
+                                    BikerAvailabilityStatus.closedDay => 'CLOSED DAY',
+                                    _ => 'OFFLINE',
+                                  },
                             style: FudTypography.labelMd(color: FudColors.onPrimary),
                           ),
                         ],
@@ -254,6 +338,83 @@ class _BikerDispatchScreenState extends ConsumerState<BikerDispatchScreen>
                     ),
                   ],
                 ),
+
+                if (dispatch.isOnline) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _QuickPauseChip(
+                          label: 'Break',
+                          icon: Icons.coffee_outlined,
+                          onTap: () => controller
+                              .setAvailabilityPause(BikerAvailabilityStatus.onBreak),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: _QuickPauseChip(
+                          label: 'On Prayer',
+                          icon: Icons.mosque_outlined,
+                          onTap: () => controller
+                              .setAvailabilityPause(BikerAvailabilityStatus.onPrayer),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: _QuickPauseChip(
+                          label: 'Close Day',
+                          icon: Icons.nightlight_round,
+                          onTap: () => controller
+                              .setAvailabilityPause(BikerAvailabilityStatus.closedDay),
+                        ),
+                      ),
+                    ],
+                  ),
+                ] else if (dispatch.availabilityStatus != BikerAvailabilityStatus.offline &&
+                    dispatch.availabilityStatus != BikerAvailabilityStatus.online) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: FudColors.warningContainer,
+                      borderRadius: BorderRadius.circular(FudTheme.radiusSm),
+                      border: Border.all(color: FudColors.warning),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          switch (dispatch.availabilityStatus) {
+                            BikerAvailabilityStatus.onPrayer => Icons.mosque_outlined,
+                            BikerAvailabilityStatus.closedDay => Icons.nightlight_round,
+                            _ => Icons.coffee_outlined,
+                          },
+                          size: 16,
+                          color: FudColors.onWarningContainer,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${dispatch.availabilityStatus.label} — Ride requests paused',
+                            style: FudTypography.bodySm(color: FudColors.onWarningContainer),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: dispatch.isTogglingOnline ? null : _handleOnlineToggle,
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text(
+                            'Resume',
+                            style: FudTypography.labelSm(color: FudColors.primary),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
 
                 if (lowWallet) ...[
                   const SizedBox(height: 8),
@@ -538,6 +699,79 @@ class _IncomingRequestCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _QuickPauseChip extends StatelessWidget {
+  const _QuickPauseChip({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(FudTheme.radiusSm),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: FudColors.background,
+          borderRadius: BorderRadius.circular(FudTheme.radiusSm),
+          border: Border.all(color: FudColors.outlineVariant),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 14, color: FudColors.onSurfaceVariant),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: FudTypography.labelSm(color: FudColors.onSurface),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PauseOptionTile extends StatelessWidget {
+  const _PauseOptionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      leading: CircleAvatar(
+        radius: 18,
+        backgroundColor: FudColors.surfaceVariant,
+        child: Icon(icon, size: 18, color: FudColors.primary),
+      ),
+      title: Text(title, style: FudTypography.labelMd()),
+      subtitle: Text(subtitle, style: FudTypography.bodySm()),
+      trailing: const Icon(Icons.chevron_right, size: 18, color: FudColors.onSurfaceVariant),
+      onTap: onTap,
     );
   }
 }

@@ -43,6 +43,44 @@ class _BikerActiveTripScreenState extends ConsumerState<BikerActiveTripScreen> {
     if (await canLaunchUrl(uri)) await launchUrl(uri);
   }
 
+  Future<void> _openReportPassengerSheet(TripModel trip, LatLng pos) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: FudColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(FudTheme.radiusMd)),
+      ),
+      builder: (_) => FudReportUserSheet(
+        title: 'Report Passenger',
+        subtitle:
+            'Report ${trip.student?.fullName ?? 'this passenger'} to FUD Campus Security for review.',
+        reasons: const [
+          'Refused to pay agreed fare',
+          'Unsafe or disruptive behavior',
+          'Passenger no-show / wrong pickup',
+          'Harassment or verbal abuse',
+          'Other safety concern',
+        ],
+        onSubmit: (description) async {
+          await ref.read(fudApiClientProvider).reportTripIncident(
+                tripId: trip.id,
+                description: description,
+                lat: pos.latitude,
+                lng: pos.longitude,
+              );
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Passenger report submitted to FUD Campus Security.'),
+              ),
+            );
+          }
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tripState = ref.watch(bikerActiveTripProvider);
@@ -313,6 +351,17 @@ class _BikerActiveTripScreenState extends ConsumerState<BikerActiveTripScreen> {
                           },
                         ),
                       ],
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            _openReportPassengerSheet(trip, dispatchState.bikerPosition),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: FudColors.danger,
+                          side: const BorderSide(color: FudColors.danger),
+                        ),
+                        icon: const Icon(Icons.flag_outlined, size: 18),
+                        label: const Text('Report Passenger to FUD Security'),
+                      ),
                     ],
                   ),
                 ),
