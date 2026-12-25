@@ -63,8 +63,8 @@ class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
     final tripState = ref.watch(bikerActiveTripProvider);
 
     return switch (auth.stage) {
-      BikerAuthStage.loading => const Scaffold(
-          body: FudStateView.loading(message: 'Checking biker security clearance...'),
+      BikerAuthStage.loading => const FudSplashScreen(
+          roleLabel: 'Biker Dispatch',
         ),
       BikerAuthStage.unauthenticated => const BikerSignInScreen(),
       BikerAuthStage.locked => FudQuickUnlockScreen(
