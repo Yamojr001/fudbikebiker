@@ -50,7 +50,7 @@ class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await ref.read(fudAlertServiceProvider).ensureInitialized();
+      ref.read(fudAlertServiceProvider).ensureInitialized();
       await ref.read(bikerAuthProvider.notifier).bootstrap();
       if (ref.read(bikerAuthProvider).stage == BikerAuthStage.verifiedActive) {
         await ref.read(bikerActiveTripProvider.notifier).hydrate();

@@ -88,6 +88,12 @@ class BikerProfileScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 14),
 
+            // Ringtone Alert Sound Toggle + Preview
+            const FudRingtoneSettingsCard(
+              subtitle: 'Ring continuously when a passenger selects you for a ride',
+            ),
+            const SizedBox(height: 14),
+
             // Security Verification Documents Checklist
             Card(
               child: Column(
