@@ -480,6 +480,7 @@ class _BikerDispatchScreenState extends ConsumerState<BikerDispatchScreen>
             children: [
               FudCampusMap(
                 useNetworkTiles: widget.useNetworkMapTiles,
+                showUserAsBike: true,
                 initialCenter: dispatch.userLocation ?? dispatch.bikerPosition,
                 zones: dispatch.zones,
                 demandZones: dispatch.demandZones,

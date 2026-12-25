@@ -110,10 +110,15 @@ class _BikerActiveTripScreenState extends ConsumerState<BikerActiveTripScreen> {
                 children: [
                   FudCampusMap(
                     useNetworkTiles: widget.useNetworkMapTiles,
+                    showUserAsBike: true,
+                    userLocation: dispatchState.bikerPosition,
                     initialCenter: LatLng(trip.pickupLat, trip.pickupLng),
                     pickupPoint: LatLng(trip.pickupLat, trip.pickupLng),
                     dropoffPoint: LatLng(trip.dropoffLat, trip.dropoffLng),
                     motionTrail: dispatchState.recordedTrail,
+                    routePhase: isInProgress
+                        ? CampusRoutePhase.inProgressTrip
+                        : CampusRoutePhase.approachingPickup,
                   ),
                   Positioned(
                     top: 12,
