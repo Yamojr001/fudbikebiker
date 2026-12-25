@@ -52,6 +52,7 @@ class _BikerDispatchScreenState extends ConsumerState<BikerDispatchScreen>
     if (state == AppLifecycleState.resumed) {
       ref.read(fudSocketClientProvider).requestWalletCheck();
       ref.read(bikerDispatchProvider.notifier).refreshWalletSilently();
+      ref.read(bikerDispatchProvider.notifier).refreshCatalogSilently();
     }
   }
 

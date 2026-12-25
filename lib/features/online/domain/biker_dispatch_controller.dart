@@ -131,6 +131,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     );
     _offerSub = socketClient.tripOfferStream.listen(receiveOffer);
     _walletSub = socketClient.walletUpdatedStream.listen(_handleWalletSocketUpdate);
+    _catalogSub = socketClient.catalogUpdatedStream.listen((_) => refreshCatalogSilently());
     _socketStatusSub = socketClient.statusStream.listen((status) {
       if (status == SocketConnectionStatus.connected && state.userLocation != null) {
         _emitPresencePing(
@@ -146,6 +147,10 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
           refreshWalletSilently();
         }
       });
+      _catalogPollTimer = Timer.periodic(
+        const Duration(seconds: 60),
+        (_) => refreshCatalogSilently(),
+      );
       _presenceHeartbeatTimer = Timer.periodic(const Duration(seconds: 30), (_) {
         if (mounted && state.userLocation != null) {
           _emitPresencePing(
@@ -168,6 +173,8 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
   StreamSubscription<IncomingTripOffer>? _offerSub;
   StreamSubscription<Map<String, dynamic>>? _walletSub;
   StreamSubscription<SocketConnectionStatus>? _socketStatusSub;
+  StreamSubscription<Map<String, dynamic>>? _catalogSub;
+  Timer? _catalogPollTimer;
   StreamSubscription<Position>? _previewGpsSub;
   Timer? _offerCountdownTimer;
   Timer? _walletCheckTimer;
@@ -430,6 +437,23 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     refreshWalletSilently();
   }
 
+  /// Pulls the latest zones and demand heatmap after Super Admin edits the campus map.
+  Future<void> refreshCatalogSilently() async {
+    try {
+      final results = await Future.wait([
+        repository.fetchCampusZones(),
+        repository.fetchDemandHeatmap(),
+      ]);
+      if (!mounted) return;
+      state = state.copyWith(
+        zones: results[0] as List<CampusZone>,
+        demandZones: results[1] as List<DemandZone>,
+      );
+    } catch (_) {
+      // Keep the last known map quietly on a transient network error
+    }
+  }
+
   Future<void> refreshWalletSilently() async {
     try {
       final fresh = await repository.fetchWalletSummary();
@@ -603,6 +627,8 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     _offerSub?.cancel();
     _walletSub?.cancel();
     _socketStatusSub?.cancel();
+    _catalogSub?.cancel();
+    _catalogPollTimer?.cancel();
     _previewGpsSub?.cancel();
     _tracker.stop();
     super.dispose();
