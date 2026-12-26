@@ -10,6 +10,46 @@ final bikerTripHistoryProvider = FutureProvider<List<TripModel>>((ref) {
 class BikerHistoryScreen extends ConsumerWidget {
   const BikerHistoryScreen({super.key});
 
+  void _showReceipt(BuildContext context, TripModel trip) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: FudColors.background,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (_) => FudTripReceiptSheet(trip: trip, isBikerView: true),
+    );
+  }
+
+  Future<void> _openRatePassenger(
+    BuildContext context,
+    WidgetRef ref,
+    TripModel trip,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: FudColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(FudTheme.radiusMd)),
+      ),
+      builder: (_) => FudRateRiderSheet(
+        target: FudRatingTarget.passenger,
+        riderName: trip.studentName ?? trip.student?.fullName ?? 'FUD Passenger',
+        routeLabel: '${trip.pickupLabel} → ${trip.dropoffLabel}',
+        onSubmit: (rating, note) async {
+          await ref.read(fudApiClientProvider).rateTrip(
+                tripId: trip.id,
+                rating: rating,
+                note: note,
+              );
+          ref.invalidate(bikerTripHistoryProvider);
+        },
+      ),
+    );
+  }
+
   Future<void> _openReportPassenger(
     BuildContext context,
     WidgetRef ref,
@@ -162,23 +202,69 @@ class BikerHistoryScreen extends ConsumerWidget {
                                   ),
                           ],
                         ),
-                        const SizedBox(height: 4),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton.icon(
-                            onPressed: () => _openReportPassenger(context, ref, trip),
-                            style: TextButton.styleFrom(
-                              foregroundColor: FudColors.danger,
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        const SizedBox(height: 6),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            if (trip.bikerRating != null)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.star_rounded,
+                                      size: 16,
+                                      color: FudColors.accent,
+                                    ),
+                                    const SizedBox(width: 2),
+                                    Text(
+                                      '${trip.bikerRating}/5',
+                                      style: FudTypography.labelSm(color: FudColors.onSurface),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else if (trip.status == TripStatus.completed)
+                              TextButton(
+                                onPressed: () => _openRatePassenger(context, ref, trip),
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                child: Text(
+                                  'Rate Passenger',
+                                  style: FudTypography.labelSm(color: FudColors.accent),
+                                ),
+                              ),
+                            TextButton(
+                              onPressed: () => _showReceipt(context, trip),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text(
+                                'Receipt',
+                                style: FudTypography.labelSm(color: FudColors.primary),
+                              ),
                             ),
-                            icon: const Icon(Icons.flag_outlined, size: 15),
-                            label: Text(
-                              'Report Passenger',
-                              style: FudTypography.labelSm(color: FudColors.danger),
+                            TextButton.icon(
+                              onPressed: () => _openReportPassenger(context, ref, trip),
+                              style: TextButton.styleFrom(
+                                foregroundColor: FudColors.danger,
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              icon: const Icon(Icons.flag_outlined, size: 15),
+                              label: Text(
+                                'Report',
+                                style: FudTypography.labelSm(color: FudColors.danger),
+                              ),
                             ),
-                          ),
+                          ],
                         ),
                       ],
                     ),

@@ -11,10 +11,12 @@ class BikerActiveTripScreen extends ConsumerStatefulWidget {
   const BikerActiveTripScreen({
     super.key,
     required this.onTripCompleted,
+    this.onPromptRatePassenger,
     this.useNetworkMapTiles = true,
   });
 
   final VoidCallback onTripCompleted;
+  final ValueChanged<TripModel>? onPromptRatePassenger;
   final bool useNetworkMapTiles;
 
   @override
@@ -351,8 +353,12 @@ class _BikerActiveTripScreenState extends ConsumerState<BikerActiveTripScreen> {
                           icon: Icons.flag,
                           isLoading: tripState.isSubmitting,
                           onPressed: () async {
+                            final completedTrip = trip;
                             final ok = await controller.completeTrip();
-                            if (ok) widget.onTripCompleted();
+                            if (ok) {
+                              widget.onTripCompleted();
+                              widget.onPromptRatePassenger?.call(completedTrip);
+                            }
                           },
                         ),
                       ],

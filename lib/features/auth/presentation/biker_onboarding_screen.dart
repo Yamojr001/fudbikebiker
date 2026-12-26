@@ -81,12 +81,64 @@ class _BikerOnboardingScreenState extends ConsumerState<BikerOnboardingScreen> {
 
     return Scaffold(
       backgroundColor: FudColors.background,
-      appBar: AppBar(title: Text('Biker Verification', style: FudTypography.headlineSm())),
+      appBar: AppBar(
+        title: Text('Biker Verification', style: FudTypography.headlineSm()),
+        actions: [
+          TextButton.icon(
+            onPressed: auth.isSubmitting
+                ? null
+                : () => ref.read(bikerAuthProvider.notifier).logout(),
+            icon: const Icon(Icons.logout, size: 16, color: FudColors.danger),
+            label: Text(
+              'Sign Out',
+              style: FudTypography.labelSm(color: FudColors.danger),
+            ),
+          ),
+        ],
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (auth.user?.email != null && auth.user!.email.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(
+                  color: FudColors.surface,
+                  borderRadius: BorderRadius.circular(FudTheme.radiusSm),
+                  border: Border.all(color: FudColors.outlineVariant),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.mail_outline, size: 15, color: FudColors.onSurfaceVariant),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Signed in as ${auth.user!.email}',
+                        style: FudTypography.bodySm(),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: auth.isSubmitting
+                          ? null
+                          : () => ref.read(bikerAuthProvider.notifier).logout(),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        'Switch',
+                        style: FudTypography.labelSm(color: FudColors.primary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             Text(
               'FUD Security Division reviews every motorcyclist before enabling dispatch.',
               style: FudTypography.bodySm(),

@@ -106,6 +106,35 @@ class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
                 ref.invalidate(bikerWalletProvider);
                 ref.invalidate(bikerTripHistoryProvider);
               },
+              onPromptRatePassenger: (completedTrip) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (!mounted) return;
+                  showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: FudColors.surface,
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(FudTheme.radiusMd),
+                      ),
+                    ),
+                    builder: (_) => FudRateRiderSheet(
+                      target: FudRatingTarget.passenger,
+                      riderName: completedTrip.student?.fullName ?? 'FUD Passenger',
+                      routeLabel:
+                          '${completedTrip.pickupLabel} → ${completedTrip.dropoffLabel}',
+                      onSubmit: (rating, note) async {
+                        await ref.read(fudApiClientProvider).rateTrip(
+                              tripId: completedTrip.id,
+                              rating: rating,
+                              note: note,
+                            );
+                        ref.invalidate(bikerTripHistoryProvider);
+                      },
+                    ),
+                  );
+                });
+              },
             )
           : Scaffold(
               body: IndexedStack(
