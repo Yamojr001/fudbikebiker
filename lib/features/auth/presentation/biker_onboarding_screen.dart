@@ -22,6 +22,7 @@ class _BikerOnboardingScreenState extends ConsumerState<BikerOnboardingScreen> {
   String? _ninFileName;
   Uint8List? _papersBytes;
   String? _papersFileName;
+  VehicleType _vehicleType = VehicleType.motorcycle;
   String? _localError;
 
   @override
@@ -59,10 +60,14 @@ class _BikerOnboardingScreenState extends ConsumerState<BikerOnboardingScreen> {
       return;
     }
     if (_ninBytes == null || _papersBytes == null) {
-      setState(() => _localError = 'Upload both your NIN photo and motorcycle papers photo.');
+      setState(
+        () => _localError =
+            'Upload both your NIN photo and ${_vehicleType.label.toLowerCase()} papers photo.',
+      );
       return;
     }
     ref.read(bikerAuthProvider.notifier).submitDocuments(
+          vehicleType: _vehicleType,
           fullName: _nameCtrl.text.trim(),
           phone: _phoneCtrl.text.trim(),
           plateNumber: _plateCtrl.text.trim().toUpperCase(),
@@ -177,7 +182,65 @@ class _BikerOnboardingScreenState extends ConsumerState<BikerOnboardingScreen> {
                       decoration: const InputDecoration(hintText: '080...'),
                     ),
                     const SizedBox(height: 12),
-                    Text('Motorcycle Plate Number', style: FudTypography.labelMd()),
+                    Text('Vehicle Type', style: FudTypography.labelMd()),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ChoiceChip(
+                            selected: _vehicleType == VehicleType.motorcycle,
+                            showCheckmark: false,
+                            avatar: Icon(
+                              Icons.two_wheeler,
+                              size: 18,
+                              color: _vehicleType == VehicleType.motorcycle
+                                  ? FudColors.onPrimary
+                                  : FudColors.primary,
+                            ),
+                            label: Text(
+                              'Motorcycle',
+                              style: FudTypography.labelMd(
+                                color: _vehicleType == VehicleType.motorcycle
+                                    ? FudColors.onPrimary
+                                    : FudColors.onSurface,
+                              ),
+                            ),
+                            selectedColor: FudColors.primary,
+                            backgroundColor: FudColors.surfaceVariant,
+                            onSelected: (_) =>
+                                setState(() => _vehicleType = VehicleType.motorcycle),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: ChoiceChip(
+                            selected: _vehicleType == VehicleType.tricycle,
+                            showCheckmark: false,
+                            avatar: Icon(
+                              Icons.electric_rickshaw,
+                              size: 18,
+                              color: _vehicleType == VehicleType.tricycle
+                                  ? FudColors.onPrimary
+                                  : FudColors.primary,
+                            ),
+                            label: Text(
+                              'Tricycle',
+                              style: FudTypography.labelMd(
+                                color: _vehicleType == VehicleType.tricycle
+                                    ? FudColors.onPrimary
+                                    : FudColors.onSurface,
+                              ),
+                            ),
+                            selectedColor: FudColors.primary,
+                            backgroundColor: FudColors.surfaceVariant,
+                            onSelected: (_) =>
+                                setState(() => _vehicleType = VehicleType.tricycle),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text('${_vehicleType.label} Plate Number', style: FudTypography.labelMd()),
                     const SizedBox(height: 6),
                     TextField(
                       controller: _plateCtrl,
@@ -205,7 +268,7 @@ class _BikerOnboardingScreenState extends ConsumerState<BikerOnboardingScreen> {
             ),
             const SizedBox(height: 10),
             _DocUploadTile(
-              title: _papersFileName ?? 'Upload Bike Plate & Papers',
+              title: _papersFileName ?? 'Upload ${_vehicleType.label} Plate & Papers',
               subtitle: _papersBytes != null ? 'Attached — tap to replace' : 'JPG or PNG, max 5MB',
               attached: _papersBytes != null,
               onTap: () => _pickFile(isNin: false),

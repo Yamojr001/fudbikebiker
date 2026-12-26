@@ -141,11 +141,13 @@ class BikerAuthRepository {
     required String ninNumber,
     required String ninPhotoKey,
     required String papersPhotoKey,
+    VehicleType vehicleType = VehicleType.motorcycle,
     String? clearancePhotoKey,
   }) async {
     await apiClient.rawDio.post<void>(
       '/biker/verification',
       data: {
+        'vehicleType': vehicleType.apiValue,
         'fullName': fullName,
         'phone': phone,
         'plateNumber': plateNumber,

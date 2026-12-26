@@ -324,6 +324,7 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
     required String ninFileName,
     required Uint8List papersBytes,
     required String papersFileName,
+    VehicleType vehicleType = VehicleType.motorcycle,
   }) async {
     state = state.copyWith(isSubmitting: true, clearError: true);
     try {
@@ -338,6 +339,7 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
         folder: 'biker-papers',
       );
       await repository.submitVerification(
+        vehicleType: vehicleType,
         fullName: fullName,
         phone: phone,
         plateNumber: plateNumber,
