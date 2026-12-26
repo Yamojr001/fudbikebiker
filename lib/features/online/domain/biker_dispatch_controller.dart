@@ -150,12 +150,23 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     _walletSub = socketClient.walletUpdatedStream.listen(_handleWalletSocketUpdate);
     _catalogSub = socketClient.catalogUpdatedStream.listen((_) => refreshCatalogSilently());
     _socketStatusSub = socketClient.statusStream.listen((status) {
-      if (status == SocketConnectionStatus.connected && state.userLocation != null) {
-        _emitPresencePing(
-          state.userLocation!,
-          accuracyMeters: state.userAccuracyMeters,
-          force: true,
-        );
+      if (status == SocketConnectionStatus.connected) {
+        final pos = state.userLocation ?? state.bikerPosition;
+        if (state.isOnline) {
+          // Re-register online presence in server dispatch pool after any server reload or reconnect
+          unawaited(
+            repository
+                .goOnline(lat: pos.latitude, lng: pos.longitude)
+                .catchError((_) {}),
+          );
+        }
+        if (state.userLocation != null) {
+          _emitPresencePing(
+            state.userLocation!,
+            accuracyMeters: state.userAccuracyMeters,
+            force: true,
+          );
+        }
       }
     });
     if (enableLocationStream) {

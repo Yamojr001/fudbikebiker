@@ -232,6 +232,56 @@ class _BikerActiveTripScreenState extends ConsumerState<BikerActiveTripScreen> {
                       ),
                       const SizedBox(height: 14),
 
+                      if (tripState.passengerReminderMessage != null) ...[
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          margin: const EdgeInsets.only(bottom: 12),
+                          decoration: BoxDecoration(
+                            color: FudColors.accentContainer,
+                            borderRadius: BorderRadius.circular(FudTheme.radiusMd),
+                            border: Border.all(color: FudColors.accent),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(
+                                Icons.notifications_active,
+                                color: FudColors.onAccent,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Passenger Reminder',
+                                      style: FudTypography.labelMd(color: FudColors.onAccent),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      tripState.passengerReminderMessage!,
+                                      style: FudTypography.bodySm(color: FudColors.onAccent),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(),
+                                icon: const Icon(
+                                  Icons.close,
+                                  size: 18,
+                                  color: FudColors.onAccent,
+                                ),
+                                onPressed: controller.dismissPassengerReminder,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+
                       if (tripState.errorMessage != null) ...[
                         Container(
                           padding: const EdgeInsets.all(10),

@@ -9,26 +9,33 @@ class BikerActiveTripState {
     this.isLoading = false,
     this.isSubmitting = false,
     this.activeTrip,
+    this.passengerReminderMessage,
     this.errorMessage,
   });
 
   final bool isLoading;
   final bool isSubmitting;
   final TripModel? activeTrip;
+  final String? passengerReminderMessage;
   final String? errorMessage;
 
   BikerActiveTripState copyWith({
     bool? isLoading,
     bool? isSubmitting,
     TripModel? activeTrip,
+    String? passengerReminderMessage,
     String? errorMessage,
     bool clearTrip = false,
+    bool clearReminder = false,
     bool clearError = false,
   }) {
     return BikerActiveTripState(
       isLoading: isLoading ?? this.isLoading,
       isSubmitting: isSubmitting ?? this.isSubmitting,
       activeTrip: clearTrip ? null : (activeTrip ?? this.activeTrip),
+      passengerReminderMessage: clearReminder
+          ? null
+          : (passengerReminderMessage ?? this.passengerReminderMessage),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
@@ -38,23 +45,43 @@ class BikerActiveTripController extends StateNotifier<BikerActiveTripState> {
   BikerActiveTripController({
     required this.repository,
     required this.socketClient,
+    this.alertService,
     this.onTripBoundForTelemetry,
   }) : super(const BikerActiveTripState()) {
     _tripSub = socketClient.tripEventStream.listen((payload) {
       final event = payload['event'] as String?;
       if (event == 'trip:cancelled' || event == 'trip:completed') {
         onTripBoundForTelemetry?.call(null);
-        state = state.copyWith(clearTrip: true, clearError: true);
+        state = state.copyWith(clearTrip: true, clearReminder: true, clearError: true);
       } else {
         hydrate();
       }
+    });
+    _reminderSub = socketClient.bikerReminderStream.listen((payload) {
+      final msg = payload['message']?.toString().trim();
+      final display = (msg != null && msg.isNotEmpty)
+          ? msg
+          : 'Your passenger is waiting at pickup and sent a reminder.';
+      state = state.copyWith(passengerReminderMessage: display);
+      unawaited(
+        alertService?.ringAlert(
+          title: 'Passenger Reminder',
+          body: display,
+        ),
+      );
     });
   }
 
   final BikerTripRepository repository;
   final FudSocketClient socketClient;
+  final FudAlertService? alertService;
   final void Function(String? tripId)? onTripBoundForTelemetry;
   StreamSubscription<Map<String, dynamic>>? _tripSub;
+  StreamSubscription<Map<String, dynamic>>? _reminderSub;
+
+  void dismissPassengerReminder() {
+    state = state.copyWith(clearReminder: true);
+  }
 
   Future<void> hydrate() async {
     state = state.copyWith(isLoading: true, clearError: true);
@@ -129,6 +156,7 @@ class BikerActiveTripController extends StateNotifier<BikerActiveTripState> {
   @override
   void dispose() {
     _tripSub?.cancel();
+    _reminderSub?.cancel();
     super.dispose();
   }
 }
@@ -138,6 +166,7 @@ final bikerActiveTripProvider =
   return BikerActiveTripController(
     repository: ref.watch(bikerTripRepositoryProvider),
     socketClient: ref.watch(fudSocketClientProvider),
+    alertService: ref.watch(fudAlertServiceProvider),
     onTripBoundForTelemetry: (tripId) {
       ref.read(bikerDispatchProvider.notifier).bindActiveTripForTelemetry(tripId);
     },
