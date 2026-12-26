@@ -45,13 +45,24 @@ class _BikerRootRouter extends ConsumerStatefulWidget {
 
 class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
   int _tabIndex = 0;
+  bool _splashHoldActive = false;
 
   @override
   void initState() {
     super.initState();
+    _splashHoldActive = widget.useNetworkMapTiles;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       ref.read(fudAlertServiceProvider).ensureInitialized();
-      await ref.read(bikerAuthProvider.notifier).bootstrap();
+      final minSplash = _splashHoldActive
+          ? Future<void>.delayed(const Duration(milliseconds: 1800))
+          : Future<void>.value();
+      await Future.wait([
+        ref.read(bikerAuthProvider.notifier).bootstrap(),
+        minSplash,
+      ]);
+      if (mounted && _splashHoldActive) {
+        setState(() => _splashHoldActive = false);
+      }
       if (ref.read(bikerAuthProvider).stage == BikerAuthStage.verifiedActive) {
         await ref.read(bikerActiveTripProvider.notifier).hydrate();
       }
@@ -62,6 +73,13 @@ class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
   Widget build(BuildContext context) {
     final auth = ref.watch(bikerAuthProvider);
     final tripState = ref.watch(bikerActiveTripProvider);
+
+    if (_splashHoldActive || auth.stage == BikerAuthStage.loading) {
+      return const FudSplashScreen(
+        roleLabel: 'Biker Dispatch',
+        statusMessage: 'Connecting to FUD Campus Dispatch...',
+      );
+    }
 
     return switch (auth.stage) {
       BikerAuthStage.loading => const FudSplashScreen(
