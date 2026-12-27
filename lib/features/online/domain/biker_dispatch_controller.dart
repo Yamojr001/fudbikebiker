@@ -147,6 +147,17 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
       },
     );
     _offerSub = socketClient.tripOfferStream.listen(receiveOffer);
+    _tripEventSub = socketClient.tripEventStream.listen((payload) {
+      final event = payload['event'] as String?;
+      final tripId = payload['tripId']?.toString();
+      if ((event == 'trip:cancelled' || event == 'trip:assigned') &&
+          state.incomingOffer != null &&
+          (tripId == null || tripId == state.incomingOffer!.tripId)) {
+        _offerCountdownTimer?.cancel();
+        unawaited(alertService?.stopRing());
+        state = state.copyWith(clearOffer: true);
+      }
+    });
     _walletSub = socketClient.walletUpdatedStream.listen(_handleWalletSocketUpdate);
     _catalogSub = socketClient.catalogUpdatedStream.listen((_) => refreshCatalogSilently());
     _socketStatusSub = socketClient.statusStream.listen((status) {
@@ -200,6 +211,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
   late final MotionRecorder _recorder;
   late final BikerMotionTracker _tracker;
   StreamSubscription<IncomingTripOffer>? _offerSub;
+  StreamSubscription<Map<String, dynamic>>? _tripEventSub;
   StreamSubscription<Map<String, dynamic>>? _walletSub;
   StreamSubscription<SocketConnectionStatus>? _socketStatusSub;
   StreamSubscription<Map<String, dynamic>>? _catalogSub;
@@ -612,23 +624,29 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
 
   void receiveOffer(IncomingTripOffer offer) {
     _offerCountdownTimer?.cancel();
+    final durationSeconds = offer.offerExpiresInSeconds < 45 ? 45 : offer.offerExpiresInSeconds;
     unawaited(
       alertService?.ringAlert(
         title: 'New FUD Bike Request — ${NairaFormatter.formatKobo(offer.fareKobo)}',
         body: '${offer.pickupLabel} → ${offer.dropoffLabel} (${offer.pickupDistanceMeters}m away)',
         looping: true,
-        autoStopAfter: Duration(seconds: offer.offerExpiresInSeconds),
+        autoStopAfter: Duration(seconds: durationSeconds),
       ),
     );
     state = state.copyWith(
       incomingOffer: offer,
-      offerSecondsLeft: offer.offerExpiresInSeconds,
+      offerSecondsLeft: durationSeconds,
       clearError: true,
     );
     _offerCountdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
       if (state.offerSecondsLeft <= 1) {
         timer.cancel();
-        declineCurrentOffer();
+        unawaited(alertService?.stopRing());
+        state = state.copyWith(clearOffer: true);
       } else {
         state = state.copyWith(offerSecondsLeft: state.offerSecondsLeft - 1);
       }
@@ -675,6 +693,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     _walletCheckTimer?.cancel();
     _presenceHeartbeatTimer?.cancel();
     _offerSub?.cancel();
+    _tripEventSub?.cancel();
     _walletSub?.cancel();
     _socketStatusSub?.cancel();
     _catalogSub?.cancel();

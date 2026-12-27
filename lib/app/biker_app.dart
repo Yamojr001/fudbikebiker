@@ -74,6 +74,20 @@ class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
     final auth = ref.watch(bikerAuthProvider);
     final tripState = ref.watch(bikerActiveTripProvider);
 
+    // Whenever a passenger ride call arrives, immediately bring the biker to the Dispatch
+    // tab and dismiss any open modal/sheet so the Accept / Decline card is ALWAYS visible.
+    ref.listen<String?>(
+      bikerDispatchProvider.select((s) => s.incomingOffer?.tripId),
+      (previous, next) {
+        if (next != null && next != previous && mounted) {
+          if (_tabIndex != 0) {
+            setState(() => _tabIndex = 0);
+          }
+          Navigator.of(context).popUntil((route) => route.isFirst);
+        }
+      },
+    );
+
     if (_splashHoldActive || auth.stage == BikerAuthStage.loading) {
       return const FudSplashScreen(
         roleLabel: 'Biker Dispatch',
