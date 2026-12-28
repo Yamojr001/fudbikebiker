@@ -238,6 +238,10 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                // Dedicated PalmPay Virtual Account (Aspfiy) for instant Fee Wallet funding
+                const FudPalmPayFundingCard(walletLabel: 'Fee Wallet'),
+                const SizedBox(height: 14),
+
                 // Today & Last 7 Days Real Totals
                 Row(
                   children: [

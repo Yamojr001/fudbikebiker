@@ -1,3 +1,3 @@
-import 'main_dev.dart' as dev;
+import 'main_prod.dart' as prod;
 
-void main() => dev.main();
+void main() => prod.main();
