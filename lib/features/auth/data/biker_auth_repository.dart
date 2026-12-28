@@ -33,10 +33,19 @@ class BikerProfileSnapshot {
 }
 
 class BikerAuthRepository {
+  static const String _defaultGoogleServerClientId = String.fromEnvironment(
+    'GOOGLE_SERVER_CLIENT_ID',
+    defaultValue: '429597388480-6i36u7pesejjtj39t4qfakhr74krro63.apps.googleusercontent.com',
+  );
+
   BikerAuthRepository({
     required this.apiClient,
     GoogleSignIn? googleSignIn,
-  }) : _googleSignIn = googleSignIn ?? GoogleSignIn(scopes: const ['email', 'profile']);
+  }) : _googleSignIn = googleSignIn ??
+            GoogleSignIn(
+              scopes: const ['email', 'profile'],
+              serverClientId: _defaultGoogleServerClientId,
+            );
 
   final FudApiClient apiClient;
   final GoogleSignIn _googleSignIn;
