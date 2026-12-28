@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fud_core/fud_core.dart';
@@ -46,11 +47,27 @@ class _BikerRootRouter extends ConsumerStatefulWidget {
 class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
   int _tabIndex = 0;
   bool _splashHoldActive = false;
+  StreamSubscription<List<String>>? _realtimeSub;
+  StreamSubscription<Map<String, dynamic>>? _walletSub;
 
   @override
   void initState() {
     super.initState();
     _splashHoldActive = widget.useNetworkMapTiles;
+    final socket = ref.read(fudSocketClientProvider);
+    _realtimeSub = socket.realtimeChangedStream.listen((topics) {
+      if (!mounted) return;
+      if (topics.contains('trips') || topics.contains('*')) {
+        ref.invalidate(bikerTripHistoryProvider);
+        ref.invalidate(bikerWalletProvider);
+      }
+      if (topics.contains('bikers') || topics.contains('overview') || topics.contains('*')) {
+        ref.invalidate(bikerWalletProvider);
+      }
+    });
+    _walletSub = socket.walletUpdatedStream.listen((_) {
+      if (mounted) ref.invalidate(bikerWalletProvider);
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       ref.read(fudAlertServiceProvider).ensureInitialized();
       final minSplash = _splashHoldActive
@@ -67,6 +84,13 @@ class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
         await ref.read(bikerActiveTripProvider.notifier).hydrate();
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _realtimeSub?.cancel();
+    _walletSub?.cancel();
+    super.dispose();
   }
 
   @override
