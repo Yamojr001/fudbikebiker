@@ -265,6 +265,8 @@ class _BikerSignInScreenState extends ConsumerState<BikerSignInScreen> {
                   ),
                 ),
               ),
+              const SizedBox(height: 18),
+              const FudLegalFooterNotice(),
             ],
           ),
         ),
