@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fud_core/fud_core.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../online/domain/biker_dispatch_controller.dart';
 
 final bikerWalletProvider = FutureProvider<WalletSummary>((ref) {
@@ -86,84 +85,6 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
         isToday: idx == 6,
       );
     });
-  }
-
-  Future<void> _openFeeWalletTopUp(
-    BuildContext context,
-    WidgetRef ref,
-    WalletSummary wallet,
-  ) async {
-    const presets = [50000, 100000, 200000, 500000];
-    int selected = 100000;
-    final minBalanceLabel = NairaFormatter.formatKobo(wallet.minOnlineBalanceKobo);
-    final feeLabel = NairaFormatter.formatKobo(wallet.appFeePerRideKobo);
-
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: FudColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(FudTheme.radiusMd)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) => Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Top Up Fee Wallet', style: FudTypography.headlineSm()),
-              const SizedBox(height: 4),
-              Text(
-                'Keep your Fee Wallet at $minBalanceLabel or above so cash-trip $feeLabel app fees settle smoothly and you stay online.',
-                style: FudTypography.bodySm(),
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: presets.map((amount) {
-                  final active = selected == amount;
-                  return ChoiceChip(
-                    selected: active,
-                    selectedColor: FudColors.primaryContainer,
-                    label: Text(
-                      NairaFormatter.formatKobo(amount),
-                      style: FudTypography.labelMd(
-                        color: active ? FudColors.onPrimaryContainer : FudColors.onSurface,
-                      ),
-                    ),
-                    onSelected: (_) => setSheetState(() => selected = amount),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 16),
-              FudPrimaryButton(
-                label: 'Top Up ${NairaFormatter.formatKobo(selected)} via Paystack',
-                icon: Icons.lock,
-                onPressed: () async {
-                  Navigator.of(ctx).pop();
-                  try {
-                    final init =
-                        await ref.read(fudApiClientProvider).initWalletTopUp(selected);
-                    final uri = Uri.parse(init.authorizationUrl);
-                    if (await canLaunchUrl(uri)) {
-                      await launchUrl(uri, mode: LaunchMode.externalApplication);
-                    }
-                    ref.invalidate(bikerWalletProvider);
-                  } catch (_) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Could not initialize Paystack checkout.')),
-                      );
-                    }
-                  }
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   @override
@@ -456,14 +377,17 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
                           ),
                           const SizedBox(width: 8),
                           FilledButton(
-                            onPressed: () => _openFeeWalletTopUp(context, ref, wallet),
+                            onPressed: () {
+                              ref.read(fudSocketClientProvider).requestWalletCheck();
+                              ref.invalidate(bikerWalletProvider);
+                            },
                             style: FilledButton.styleFrom(
                               minimumSize: const Size(0, 38),
                               padding: const EdgeInsets.symmetric(horizontal: 14),
                               backgroundColor: FudColors.accent,
                               foregroundColor: FudColors.onAccent,
                             ),
-                            child: const Text('Top Up'),
+                            child: const Text('Refresh'),
                           ),
                         ],
                       ),
