@@ -193,10 +193,15 @@ class _BikerEarningsScreenState extends ConsumerState<BikerEarningsScreen>
       ),
       body: walletAsync.when(
         loading: () => const FudStateView.loading(message: 'Loading earnings & fee ledger...'),
-        error: (_, _) => FudStateView.error(
-          message: 'Could not reach FUD earnings ledger.',
-          onRetry: () => ref.invalidate(bikerWalletProvider),
-        ),
+        error: (err, _) {
+          final detail = err.toString().contains('429')
+              ? 'Server is busy right now. Tap Retry in a moment.'
+              : 'Could not load your earnings & fee ledger right now. Tap Retry to refresh.';
+          return FudStateView.error(
+            message: detail,
+            onRetry: () => ref.invalidate(bikerWalletProvider),
+          );
+        },
         data: (wallet) {
           final todayCashFees =
               (wallet.todayCashFeeDeductionsCount ?? 0) * wallet.appFeePerRideKobo;
