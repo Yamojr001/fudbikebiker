@@ -1,4 +1,4 @@
-package ng.edu.fud.bike.fud_biker_app
+package ng.edu.fud.fudbike.biker
 
 import io.flutter.embedding.android.FlutterFragmentActivity
 
