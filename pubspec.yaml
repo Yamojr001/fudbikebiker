@@ -1,7 +1,7 @@
 name: fud_biker_app
 description: "FUD Campus Bike — Biker Dispatch & Earnings App for Federal University Dutse."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.13.1
