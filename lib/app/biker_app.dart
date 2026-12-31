@@ -44,7 +44,8 @@ class _BikerRootRouter extends ConsumerStatefulWidget {
   ConsumerState<_BikerRootRouter> createState() => _BikerRootRouterState();
 }
 
-class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
+class _BikerRootRouterState extends ConsumerState<_BikerRootRouter>
+    with WidgetsBindingObserver {
   int _tabIndex = 0;
   bool _splashHoldActive = false;
   StreamSubscription<List<String>>? _realtimeSub;
@@ -53,6 +54,7 @@ class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _splashHoldActive = widget.useNetworkMapTiles;
     final socket = ref.read(fudSocketClientProvider);
     _realtimeSub = socket.realtimeChangedStream.listen((topics) {
@@ -87,7 +89,24 @@ class _BikerRootRouterState extends ConsumerState<_BikerRootRouter> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      final authStage = ref.read(bikerAuthProvider).stage;
+      if (authStage == BikerAuthStage.verifiedActive) {
+        final socket = ref.read(fudSocketClientProvider);
+        unawaited(socket.connect());
+        unawaited(ref.read(bikerDispatchProvider.notifier).syncPendingOffer());
+        unawaited(ref.read(bikerActiveTripProvider.notifier).hydrate());
+        if (ref.read(bikerDispatchProvider).incomingOffer != null && _tabIndex != 0) {
+          setState(() => _tabIndex = 0);
+        }
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _realtimeSub?.cancel();
     _walletSub?.cancel();
     super.dispose();

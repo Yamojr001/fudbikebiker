@@ -44,6 +44,8 @@ class BikerDispatchRepository {
 
   Future<WalletSummary> fetchWalletSummary() => apiClient.getWalletSummary();
 
+  Future<IncomingTripOffer?> fetchPendingOffer() => apiClient.getPendingTripOffer();
+
   Future<TripModel> acceptTrip(String tripId) async {
     final res = await apiClient.rawDio.post<Map<String, dynamic>>('/trips/$tripId/accept');
     return TripModel.fromJson(res.data!);

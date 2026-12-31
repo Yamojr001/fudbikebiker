@@ -164,10 +164,12 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
       if (status == SocketConnectionStatus.connected) {
         final pos = state.userLocation ?? state.bikerPosition;
         if (state.isOnline) {
-          // Re-register online presence in server dispatch pool after any server reload or reconnect
+          // Re-register online presence in server dispatch pool after any server reload or reconnect,
+          // and immediately pull any pending ride offer that arrived while disconnected/backgrounded.
           unawaited(
             repository
                 .goOnline(lat: pos.latitude, lng: pos.longitude)
+                .then((_) => syncPendingOffer())
                 .catchError((_) {}),
           );
         }
@@ -199,6 +201,11 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
           );
         }
       });
+      _pendingOfferPollTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+        if (mounted && state.isOnline && state.incomingOffer == null) {
+          unawaited(syncPendingOffer());
+        }
+      });
     }
   }
 
@@ -220,7 +227,25 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
   Timer? _offerCountdownTimer;
   Timer? _walletCheckTimer;
   Timer? _presenceHeartbeatTimer;
+  Timer? _pendingOfferPollTimer;
   DateTime? _lastPresencePingAt;
+
+  /// Pulls any active pending ride offer from the backend so tapping a notification
+  /// or returning from background ALWAYS displays the live Accept/Decline request.
+  Future<void> syncPendingOffer() async {
+    if (!mounted || !state.isOnline) return;
+    try {
+      final offer = await repository.fetchPendingOffer();
+      if (!mounted) return;
+      if (offer == null) {
+        return;
+      }
+      if (state.incomingOffer?.tripId == offer.tripId) {
+        return;
+      }
+      receiveOffer(offer);
+    } catch (_) {}
+  }
 
   void _emitPresencePing(
     LatLng point, {
@@ -692,6 +717,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     _offerCountdownTimer?.cancel();
     _walletCheckTimer?.cancel();
     _presenceHeartbeatTimer?.cancel();
+    _pendingOfferPollTimer?.cancel();
     _offerSub?.cancel();
     _tripEventSub?.cancel();
     _walletSub?.cancel();
