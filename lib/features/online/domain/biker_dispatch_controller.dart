@@ -5,6 +5,7 @@ import 'package:fud_core/fud_core.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import '../data/biker_dispatch_repository.dart';
+import 'biker_background_dispatch.dart';
 import 'biker_motion_tracker.dart';
 
 typedef CurrentPositionFetcher = Future<LatLng> Function();
@@ -155,6 +156,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
           (tripId == null || tripId == state.incomingOffer!.tripId)) {
         _offerCountdownTimer?.cancel();
         unawaited(alertService?.stopRing());
+        unawaited(BikerBackgroundDispatch.stopCallAlert());
         state = state.copyWith(clearOffer: true);
       }
     });
@@ -630,6 +632,13 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
         bikerPosition: pos,
         clearError: true,
       );
+      unawaited(
+        BikerBackgroundDispatch.startOnlineWatch(
+          apiBaseUrl: repository.apiClient.config.apiBaseUrl,
+          tokenStorage: repository.apiClient.tokenStorage,
+          soundEnabled: alertService?.soundEnabled ?? true,
+        ),
+      );
       await syncPendingOffer();
     } catch (_) {
       // Non-fatal: biker can still tap Go Online manually if network/verification wasn't ready
@@ -640,6 +649,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     state = state.copyWith(isTogglingOnline: true, clearError: true);
     try {
       await _tracker.stop();
+      await BikerBackgroundDispatch.stopOnlineWatch();
       await repository.goOffline(reason: status.apiValue, note: note);
       await repository.apiClient.tokenStorage.saveBikerAvailability(status.apiValue);
       state = state.copyWith(
@@ -691,6 +701,13 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
       );
       if (enableLocationStream) {
         await _tracker.start();
+        unawaited(
+          BikerBackgroundDispatch.startOnlineWatch(
+            apiBaseUrl: repository.apiClient.config.apiBaseUrl,
+            tokenStorage: repository.apiClient.tokenStorage,
+            soundEnabled: alertService?.soundEnabled ?? true,
+          ),
+        );
       }
       state = state.copyWith(
         isOnline: true,
@@ -712,6 +729,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
   void receiveOffer(IncomingTripOffer offer) {
     _offerCountdownTimer?.cancel();
     final durationSeconds = offer.offerExpiresInSeconds < 45 ? 45 : offer.offerExpiresInSeconds;
+    unawaited(BikerBackgroundDispatch.startCallVibration());
     unawaited(
       alertService?.ringAlert(
         title: 'New FUD Bike Request — ${NairaFormatter.formatKobo(offer.fareKobo)}',
@@ -733,6 +751,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
       if (state.offerSecondsLeft <= 1) {
         timer.cancel();
         unawaited(alertService?.stopRing());
+        unawaited(BikerBackgroundDispatch.stopCallAlert());
         state = state.copyWith(clearOffer: true);
       } else {
         state = state.copyWith(offerSecondsLeft: state.offerSecondsLeft - 1);
@@ -746,6 +765,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
 
     _offerCountdownTimer?.cancel();
     unawaited(alertService?.stopRing());
+    unawaited(BikerBackgroundDispatch.stopCallAlert());
     state = state.copyWith(isRespondingOffer: true, clearError: true);
     try {
       final trip = await repository.acceptTrip(offer.tripId);
@@ -767,6 +787,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     if (offer == null) return;
     _offerCountdownTimer?.cancel();
     unawaited(alertService?.stopRing());
+    unawaited(BikerBackgroundDispatch.stopCallAlert());
     state = state.copyWith(clearOffer: true);
     try {
       await repository.declineTrip(offer.tripId);
@@ -776,6 +797,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
   @override
   void dispose() {
     unawaited(alertService?.stopRing());
+    unawaited(BikerBackgroundDispatch.stopCallAlert());
     _offerCountdownTimer?.cancel();
     _walletCheckTimer?.cancel();
     _presenceHeartbeatTimer?.cancel();

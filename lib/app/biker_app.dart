@@ -10,6 +10,7 @@ import '../features/auth/presentation/biker_sign_in_screen.dart';
 import '../features/auth/presentation/biker_status_gate_screen.dart';
 import '../features/earnings/presentation/biker_earnings_screen.dart';
 import '../features/history/presentation/biker_history_screen.dart';
+import '../features/online/domain/biker_background_dispatch.dart';
 import '../features/online/domain/biker_dispatch_controller.dart';
 import '../features/online/presentation/biker_dispatch_screen.dart';
 import '../features/profile/presentation/biker_profile_screen.dart';
@@ -93,17 +94,25 @@ class _BikerRootRouterState extends ConsumerState<_BikerRootRouter>
     if (state == AppLifecycleState.resumed && mounted) {
       final authStage = ref.read(bikerAuthProvider).stage;
       if (authStage == BikerAuthStage.verifiedActive) {
-        final socket = ref.read(fudSocketClientProvider);
-        if (!socket.isConnected) {
-          unawaited(socket.connect());
-        }
-        unawaited(ref.read(bikerDispatchProvider.notifier).ensureAutoOnlineIfPreferred());
-        unawaited(ref.read(bikerDispatchProvider.notifier).syncPendingOffer());
-        unawaited(ref.read(bikerActiveTripProvider.notifier).hydrate());
-        if (ref.read(bikerDispatchProvider).incomingOffer != null && _tabIndex != 0) {
-          setState(() => _tabIndex = 0);
-        }
+        unawaited(_resumeDispatchSync());
       }
+    }
+  }
+
+  Future<void> _resumeDispatchSync() async {
+    await BikerBackgroundDispatch.syncNativeRotatedTokens(
+      ref.read(tokenStorageProvider),
+    );
+    if (!mounted) return;
+    final socket = ref.read(fudSocketClientProvider);
+    if (!socket.isConnected) {
+      unawaited(socket.connect());
+    }
+    unawaited(ref.read(bikerDispatchProvider.notifier).ensureAutoOnlineIfPreferred());
+    await ref.read(bikerDispatchProvider.notifier).syncPendingOffer();
+    unawaited(ref.read(bikerActiveTripProvider.notifier).hydrate());
+    if (mounted && ref.read(bikerDispatchProvider).incomingOffer != null && _tabIndex != 0) {
+      setState(() => _tabIndex = 0);
     }
   }
 

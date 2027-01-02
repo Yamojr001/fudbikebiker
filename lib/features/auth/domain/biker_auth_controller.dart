@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fud_core/fud_core.dart';
 import '../data/biker_auth_repository.dart';
+import '../../online/domain/biker_background_dispatch.dart';
 
 enum BikerAuthStage {
   loading,
@@ -137,6 +138,7 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
     }
 
     if (user.status == UserStatus.suspended) {
+      unawaited(BikerBackgroundDispatch.stopOnlineWatch());
       socketClient.disconnect();
       state = BikerAuthState(
         stage: BikerAuthStage.suspended,
@@ -361,6 +363,7 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
 
   Future<void> logout() async {
     final email = state.user?.email ?? state.rememberedEmail;
+    await BikerBackgroundDispatch.stopOnlineWatch();
     socketClient.disconnect();
     await repository.logout();
     state = BikerAuthState(
@@ -372,6 +375,7 @@ class BikerAuthController extends StateNotifier<BikerAuthState> {
   void _routeUser(FudUser user) {
     _stopOtpResendCooldown();
     if (user.status == UserStatus.suspended) {
+      unawaited(BikerBackgroundDispatch.stopOnlineWatch());
       socketClient.disconnect();
       state = BikerAuthState(
         stage: BikerAuthStage.suspended,
