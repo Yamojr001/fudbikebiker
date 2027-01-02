@@ -97,6 +97,7 @@ class _BikerRootRouterState extends ConsumerState<_BikerRootRouter>
         if (!socket.isConnected) {
           unawaited(socket.connect());
         }
+        unawaited(ref.read(bikerDispatchProvider.notifier).ensureAutoOnlineIfPreferred());
         unawaited(ref.read(bikerDispatchProvider.notifier).syncPendingOffer());
         unawaited(ref.read(bikerActiveTripProvider.notifier).hydrate());
         if (ref.read(bikerDispatchProvider).incomingOffer != null && _tabIndex != 0) {

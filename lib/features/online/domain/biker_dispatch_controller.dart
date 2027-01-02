@@ -581,6 +581,58 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     // Immediately lock onto the biker's live GPS location on startup (even before going online)
     if (enableLocationStream) {
       unawaited(refreshCurrentLocation(openSettingsIfBlocked: false));
+      // Default to ONLINE unless the biker explicitly paused or went offline
+      await ensureAutoOnlineIfPreferred();
+    }
+  }
+
+  /// Automatically keeps verified bikers ONLINE by default across app restarts and
+  /// 2+ hour background kills unless the biker explicitly tapped Offline / Break / Prayer / Closed.
+  Future<void> ensureAutoOnlineIfPreferred() async {
+    if (!mounted || !enableLocationStream) return;
+    final saved = await repository.apiClient.tokenStorage.readBikerAvailability();
+    final preferredStatus = BikerAvailabilityStatus.values.firstWhere(
+      (s) => s.apiValue == saved,
+      orElse: () => BikerAvailabilityStatus.online,
+    );
+
+    if (preferredStatus != BikerAvailabilityStatus.online) {
+      if (mounted && state.availabilityStatus != preferredStatus && !state.isOnline) {
+        state = state.copyWith(availabilityStatus: preferredStatus);
+      }
+      return;
+    }
+
+    if (state.wallet == null || !state.wallet!.canGoOnlineByWallet) {
+      await refreshWalletSilently();
+    }
+    if (state.wallet != null && !state.wallet!.canGoOnlineByWallet) {
+      return;
+    }
+
+    try {
+      final fix = await _acquireLiveDeviceGps(openSettingsIfBlocked: false);
+      final pos = fix?.point ?? state.userLocation ?? state.bikerPosition;
+      await repository.goOnline(
+        lat: pos.latitude,
+        lng: pos.longitude,
+        accuracyMeters: fix?.accuracy ?? state.userAccuracyMeters ?? 12.0,
+      );
+      if (!state.isOnline) {
+        await _tracker.start();
+      }
+      if (!mounted) return;
+      state = state.copyWith(
+        isOnline: true,
+        availabilityStatus: BikerAvailabilityStatus.online,
+        userLocation: fix?.point ?? state.userLocation,
+        userAccuracyMeters: fix?.accuracy ?? state.userAccuracyMeters,
+        bikerPosition: pos,
+        clearError: true,
+      );
+      await syncPendingOffer();
+    } catch (_) {
+      // Non-fatal: biker can still tap Go Online manually if network/verification wasn't ready
     }
   }
 
@@ -589,6 +641,7 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
     try {
       await _tracker.stop();
       await repository.goOffline(reason: status.apiValue, note: note);
+      await repository.apiClient.tokenStorage.saveBikerAvailability(status.apiValue);
       state = state.copyWith(
         isOnline: false,
         availabilityStatus: status,
@@ -632,6 +685,9 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
         lat: pos.latitude,
         lng: pos.longitude,
         accuracyMeters: fix?.accuracy ?? state.userAccuracyMeters ?? 8.0,
+      );
+      await repository.apiClient.tokenStorage.saveBikerAvailability(
+        BikerAvailabilityStatus.online.apiValue,
       );
       if (enableLocationStream) {
         await _tracker.start();
