@@ -94,7 +94,9 @@ class _BikerRootRouterState extends ConsumerState<_BikerRootRouter>
       final authStage = ref.read(bikerAuthProvider).stage;
       if (authStage == BikerAuthStage.verifiedActive) {
         final socket = ref.read(fudSocketClientProvider);
-        unawaited(socket.connect());
+        if (!socket.isConnected) {
+          unawaited(socket.connect());
+        }
         unawaited(ref.read(bikerDispatchProvider.notifier).syncPendingOffer());
         unawaited(ref.read(bikerActiveTripProvider.notifier).hydrate());
         if (ref.read(bikerDispatchProvider).incomingOffer != null && _tabIndex != 0) {

@@ -233,12 +233,18 @@ class BikerDispatchController extends StateNotifier<BikerDispatchState> {
   /// Pulls any active pending ride offer from the backend so tapping a notification
   /// or returning from background ALWAYS displays the live Accept/Decline request.
   Future<void> syncPendingOffer() async {
-    if (!mounted || !state.isOnline) return;
+    if (!mounted) return;
     try {
       final offer = await repository.fetchPendingOffer();
       if (!mounted) return;
       if (offer == null) {
         return;
+      }
+      if (!state.isOnline) {
+        state = state.copyWith(
+          isOnline: true,
+          availabilityStatus: BikerAvailabilityStatus.online,
+        );
       }
       if (state.incomingOffer?.tripId == offer.tripId) {
         return;
